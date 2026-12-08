@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "ziran/namespace",
+  "description": "A rooted POSIX filesystem namespace for ZX applications and embedders.",
+  "entries": {
+    "namespace": {"source": "namespace.ts", "kind": "library"}
+  },
+  "hosts": {"service": "service.json", "include": ["namespace.h", "audit/"]}
+}
