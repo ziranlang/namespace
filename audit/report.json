@@ -1,0 +1,73 @@
+{
+  "format": 1,
+  "module": "namespace",
+  "audit_kind": "source-review",
+  "reviewer": "Codex-assisted internal review",
+  "reviewed_at": "2026-12-08",
+  "source_commit": "989044050800a1aa87d878119d3d0bfb076586c5",
+  "source_files": {
+    "namespace.h": "8fb8159c9c72ae30a2049da798aa214f3df081b0bf7108e421a5bc08462d7a23",
+    "namespace.ts": "ac81dbd0f3d06886b322b73665192120e873a88d055a40a87bbb8ea070872a68",
+    "posix.c": "e1951f94914cfd4183cd33540eb10bea58f31f49368c07568504393dd461d7d5",
+    "service.json": "9a24e3640ebeef0e9b12651fb8edb1784e7cbcf886c859644432aa5163c749da",
+    "zx-package.json": "d3cfca254db00cb2dd3dc309776130a2182709f44dd966885b9baec17aeaa8ec"
+  },
+  "status": "reviewed-with-findings",
+  "findings": [
+    {
+      "id": "NS-1",
+      "severity": "medium",
+      "status": "open",
+      "title": "A configured root can expose hard links, mounts and externally moved directories",
+      "files": [
+        "posix.c",
+        "namespace.h"
+      ],
+      "evidence": "The provider pins descriptors and rejects symlinks. It accepts regular hard links and mounted directories. A pin follows the inode after an outside rename.",
+      "recommendation": "Set the root and its mount and writer policy in the embedding host."
+    },
+    {
+      "id": "NS-2",
+      "severity": "low",
+      "status": "open",
+      "title": "Append and durable publication depend on filesystem semantics",
+      "files": [
+        "posix.c"
+      ],
+      "evidence": "flock coordinates provider writers. Other actors can write to the same file. Failed append rolls back with ftruncate, which can fail. Replacement syncs the file before rename and does not sync the containing directory.",
+      "recommendation": "Use provider-coordinated writers and address crash recovery in the embedding storage design."
+    },
+    {
+      "id": "NS-3",
+      "severity": "low",
+      "status": "open",
+      "title": "Per-call bounds do not limit the aggregate runtime workload",
+      "files": [
+        "posix.c",
+        "namespace.ts"
+      ],
+      "evidence": "Path, content and listing buffers are bounded per call. The runtime can repeatedly invoke the provider. A directory with an invalid UTF-8 name returns an encoding error.",
+      "recommendation": "Apply workload limits at the host or process boundary when running third-party code."
+    }
+  ],
+  "limitations": [
+    "The embedding user chooses the root and grants process capabilities. The review covers the provider and typed boundary, with real Linux and hosted Taiji tests. It does not assess OS-wide isolation or all filesystem implementations."
+  ],
+  "quantum": {
+    "classification": "not-applicable",
+    "algorithms": [],
+    "notes": "The filesystem namespace performs no cryptographic operation."
+  },
+  "references": [
+    {
+      "title": "Linux flock(2) documentation",
+      "url": "https://man7.org/linux/man-pages/man2/flock.2.html",
+      "accessed_at": "2026-12-08"
+    },
+    {
+      "title": "Linux man-pages openat documentation",
+      "url": "https://www.kernel.org/pub/linux/docs/man-pages/book/man-pages-6.17.pdf#page=573",
+      "accessed_at": "2026-12-08"
+    }
+  ]
+}
