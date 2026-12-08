@@ -1,0 +1,56 @@
+{
+  "bundle": {
+    "file": "bundle.tar",
+    "sha256": "2750ede4eaedcd3577545adf2b8f4528db56629fe667d18fd3d79d2265e78128"
+  },
+  "commit": "94d6713bbac4b45522e2844f0e73311bdd4d8c02",
+  "dependencies": {},
+  "dirty": false,
+  "entries": {
+    "namespace": {
+      "api": {
+        "entry": -1,
+        "functions": 2,
+        "modules": [
+          {
+            "exports": [
+              {
+                "name": "namespaceRequest",
+                "type": "(arg0: { \"op\": \"pwd\"; } | { \"path\"?: string; \"op\": \"list\"; } | { \"path\": string; \"op\": \"cd\" | \"read\" | \"mkdir\" | \"remove\"; } | { \"append\"?: boolean; \"text\": string; \"path\": string; \"op\": \"write\"; }) => { \"text\"?: string; \"entries\"?: Array<{ \"size\": number; \"kind\": \"file\" | \"directory\" | \"other\"; \"name\": string; }>; \"cwd\"?: string; \"ok\": true; } | { \"message\": string; \"error\": string; \"ok\": false; }"
+              }
+            ],
+            "id": "namespace.ts"
+          }
+        ],
+        "services": [
+          "namespace"
+        ],
+        "view": -1
+      },
+      "file": "namespace.zx",
+      "interface": "namespace.zx.d.ts",
+      "interface_sha256": "dadc09e3e86a3e61a65c1d1ce2e2d08a5b6aa338b2e07ee2075875155ebe2000",
+      "kind": "library",
+      "sha256": "8be2d011df1fb0ea25518d3c2c7b1edcf3c9272a90e7bae5124a7ad2649f4f7c",
+      "source": "namespace.ts"
+    }
+  },
+  "format": 1,
+  "hosts": {
+    "files": {
+      "audit/README.md": "c0ab9768a718b71ef3b2ebfb8c8ff31c965888da34a976aac3adc972ec1aef4a",
+      "audit/report.json": "c4959595dcb7b93b27fcce7e1fde889661a8f6732ef07f7734bbc5427d2c040e",
+      "namespace.h": "8fb8159c9c72ae30a2049da798aa214f3df081b0bf7108e421a5bc08462d7a23",
+      "posix.c": "e1951f94914cfd4183cd33540eb10bea58f31f49368c07568504393dd461d7d5",
+      "service.json": "9a24e3640ebeef0e9b12651fb8edb1784e7cbcf886c859644432aa5163c749da"
+    },
+    "service": "service.json"
+  },
+  "name": "ziran/namespace",
+  "toolchain": {
+    "commit": "729d38c37d32d2508a46aa01551d04629ce0c31f",
+    "compiler_sha256": "9e5a987985393a644c3b7581817c11b4aa3708e283c6c0fe6d95170ae169230a",
+    "repository": "ziran/tao",
+    "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
+  }
+}
