@@ -3,7 +3,7 @@
     "file": "bundle.tar",
     "sha256": "2750ede4eaedcd3577545adf2b8f4528db56629fe667d18fd3d79d2265e78128"
   },
-  "commit": "94d6713bbac4b45522e2844f0e73311bdd4d8c02",
+  "commit": "b835cc2347008059a6418b551895536efcded901",
   "dependencies": {},
   "dirty": false,
   "entries": {
@@ -29,7 +29,7 @@
       },
       "file": "namespace.zx",
       "interface": "namespace.zx.d.ts",
-      "interface_sha256": "dadc09e3e86a3e61a65c1d1ce2e2d08a5b6aa338b2e07ee2075875155ebe2000",
+      "interface_sha256": "a42ebc8f6b145d6ee29435f430cf32f0e79b8ea2c0bc81a5f992252665e9e553",
       "kind": "library",
       "sha256": "8be2d011df1fb0ea25518d3c2c7b1edcf3c9272a90e7bae5124a7ad2649f4f7c",
       "source": "namespace.ts"
@@ -48,8 +48,8 @@
   },
   "name": "ziran/namespace",
   "toolchain": {
-    "commit": "729d38c37d32d2508a46aa01551d04629ce0c31f",
-    "compiler_sha256": "9e5a987985393a644c3b7581817c11b4aa3708e283c6c0fe6d95170ae169230a",
+    "commit": "39b6b8b54309910287eb9a9ae21ae36cfbe7ecb0",
+    "compiler_sha256": "8807df313b44eb0c10745836a459ab4c3150498c7eb6cc76f0befff30ca21866",
     "repository": "ziran/tao",
     "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
   }
