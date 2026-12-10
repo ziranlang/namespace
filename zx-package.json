@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "ziran/namespace",
-  "description": "A rooted POSIX filesystem namespace for ZX applications and embedders.",
+  "description": "A private folder tree that an app sees as its whole filesystem.",
   "entries": {
     "namespace": {"source": "namespace.ts", "kind": "library"}
   },

@@ -1,12 +1,12 @@
-# Tao filesystem namespace
+# Filesystem namespace
 
-Each connected ZX runtime owns a directory descriptor and a virtual current
+Each connected runtime owns a directory descriptor and a virtual current
 working directory. POSIX embedders call `zx_namespace_prepare_root` with their
-chosen root. A native Tao application can bind `service("namespace")` and set
+chosen root. A native Ziran application can bind `service("namespace")` and set
 `ZX_NAMESPACE_ROOT` to a directory when launching. The initial virtual path
 is `/`. `zx_namespace_cwd` borrows its string until the next `cd` or runtime
 disposal. `zx_namespace_open_file` returns a caller-owned read-only regular
-file descriptor for binary consumers such as a ZX image loader.
+file descriptor for binary consumers such as a package image loader.
 
 The typed `namespaceRequest` function exposes `pwd`, `cd`, `list`, `read`,
 `write`, `mkdir` and `remove`. Absolute paths start at the configured root.
