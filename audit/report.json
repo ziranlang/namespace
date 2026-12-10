@@ -3,14 +3,16 @@
   "module": "namespace",
   "audit_kind": "source-review",
   "reviewer": "Codex-assisted internal review",
-  "reviewed_at": "2026-12-09",
-  "source_commit": "989044050800a1aa87d878119d3d0bfb076586c5",
+  "reviewed_at": "2026-12-10",
+  "source_commit": "6169e6aa994c7a786691f42ee88450051f57b774",
   "source_files": {
+    "client.c": "e0eb2e0de338c7241c39fd977e8415421e619f5f8beeb4a9b79393552dc9ca0b",
     "namespace.h": "8fb8159c9c72ae30a2049da798aa214f3df081b0bf7108e421a5bc08462d7a23",
-    "namespace.ts": "89d5f65b2fff27da260693938946abe5afa668816ae77fc3b7f84e0132798bad",
+    "namespace.ts": "a5ae02841a770bd67fa1137cef08c01b9f5a1962e35d18685190d7c17bfd39cc",
+    "native.json": "4a4b84b377e68c27847e5b00fa846c902b5a42f9071b475b2a20a725ba56ea79",
     "posix.c": "e1951f94914cfd4183cd33540eb10bea58f31f49368c07568504393dd461d7d5",
     "service.json": "9a24e3640ebeef0e9b12651fb8edb1784e7cbcf886c859644432aa5163c749da",
-    "zx-package.json": "d3cfca254db00cb2dd3dc309776130a2182709f44dd966885b9baec17aeaa8ec"
+    "zx-package.json": "8b0c6dcf95f641c6a9dfc77ec456cbd79866829198099b7e7216333987ef0dff"
   },
   "status": "reviewed-with-findings",
   "findings": [
@@ -48,6 +50,18 @@
       ],
       "evidence": "Path, content and listing buffers are bounded per call. The runtime can repeatedly invoke the provider. A directory with an invalid UTF-8 name returns an encoding error.",
       "recommendation": "Apply workload limits at the host or process boundary when running third-party code."
+    },
+    {
+      "id": "NS-4",
+      "severity": "low",
+      "status": "open",
+      "title": "Optional reply fields depend on the trusted provider",
+      "files": [
+        "client.c",
+        "namespace.ts"
+      ],
+      "evidence": "The client requires an object and a boolean ok field. It requires string error and message fields on failure. Successful cwd, entries and text fields pass through without independent validation, as in the previous adapter.",
+      "recommendation": "Keep the namespace transport connected to a provider that implements the typed response contract."
     }
   ],
   "limitations": [
@@ -79,6 +93,19 @@
         "namespace.ts"
       ],
       "scope": "Compared namespace.ts with its prior reviewed fingerprint. The only source change is the import of fixed host or UI bindings from the canonical core. The called binding, arguments, and provider implementations are identical."
+    },
+    {
+      "reviewed_at": "2026-12-10",
+      "reviewer": "Codex-assisted internal review",
+      "source_commit": "6169e6aa994c7a786691f42ee88450051f57b774",
+      "files": [
+        "client.c",
+        "namespace.ts",
+        "native.json",
+        "zx-package.json"
+      ],
+      "scope": "The typed C client serializes the caller request through the existing namespace transport. The descriptor registers a typed binding without installing a filesystem root. The POSIX provider still checks the bounded request and resolves each path inside the configured namespace. The client checks the top-level reply and preserves its fields.",
+      "verification": "Local checks exercised real private filesystem operations and Lua on Linux, compared 12 browser requests and replies, and linked the POSIX provider and typed client in both Android ARM ABIs."
     }
   ]
 }

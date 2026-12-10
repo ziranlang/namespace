@@ -21,3 +21,11 @@ Source follow-up at `fe472e2`. Compared namespace.ts with its prior reviewed
 fingerprint. The only source change is the import of fixed host or UI
 bindings from the canonical core. The called binding, arguments, and
 provider implementations are identical.
+
+## Follow-up 2026-12-10
+
+Source baseline `6169e6a`. The typed C client serializes the caller request through the existing namespace transport. The descriptor registers a typed binding without installing a filesystem root. The POSIX provider still checks the bounded request and resolves each path inside the configured namespace. The client checks the top-level reply and preserves its fields.
+
+Local checks exercised real private filesystem operations and Lua on Linux, compared 12 browser requests and replies, and linked the POSIX provider and typed client in both Android ARM ABIs.
+
+NS-4 remains open at low severity. The client requires an object and a boolean ok field. It requires string error and message fields on failure. Successful cwd, entries and text fields pass through without independent validation, as in the previous adapter. Keep the namespace transport connected to a provider that implements the typed response contract.
