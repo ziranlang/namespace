@@ -29,3 +29,6 @@ Source baseline `6169e6a`. The typed C client serializes the caller request thro
 Local checks exercised real private filesystem operations and Lua on Linux, compared 12 browser requests and replies, and linked the POSIX provider and typed client in both Android ARM ABIs.
 
 NS-4 remains open at low severity. The client requires an object and a boolean ok field. It requires string error and message fields on failure. Successful cwd, entries and text fields pass through without independent validation, as in the previous adapter. Keep the namespace transport connected to a provider that implements the typed response contract.
+
+The manifest follow-up at `50498b40b681` verified the description edit.
+All other manifest fields and reviewed source fingerprints matched.
