@@ -16,3 +16,8 @@ The provider contains no cryptographic operations. The review evaluates this sou
 
 - [Linux `flock(2)` documentation](https://man7.org/linux/man-pages/man2/flock.2.html)
 - [Linux man-pages reference for `openat`](https://www.kernel.org/pub/linux/docs/man-pages/book/man-pages-6.17.pdf#page=573)
+
+Source follow-up at `fe472e2`. Compared namespace.ts with its prior reviewed
+fingerprint. The only source change is the import of fixed host or UI
+bindings from the canonical core. The called binding, arguments, and
+provider implementations are identical.

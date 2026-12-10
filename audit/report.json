@@ -3,11 +3,11 @@
   "module": "namespace",
   "audit_kind": "source-review",
   "reviewer": "Codex-assisted internal review",
-  "reviewed_at": "2026-12-08",
+  "reviewed_at": "2026-12-09",
   "source_commit": "989044050800a1aa87d878119d3d0bfb076586c5",
   "source_files": {
     "namespace.h": "8fb8159c9c72ae30a2049da798aa214f3df081b0bf7108e421a5bc08462d7a23",
-    "namespace.ts": "ac81dbd0f3d06886b322b73665192120e873a88d055a40a87bbb8ea070872a68",
+    "namespace.ts": "89d5f65b2fff27da260693938946abe5afa668816ae77fc3b7f84e0132798bad",
     "posix.c": "e1951f94914cfd4183cd33540eb10bea58f31f49368c07568504393dd461d7d5",
     "service.json": "9a24e3640ebeef0e9b12651fb8edb1784e7cbcf886c859644432aa5163c749da",
     "zx-package.json": "d3cfca254db00cb2dd3dc309776130a2182709f44dd966885b9baec17aeaa8ec"
@@ -68,6 +68,17 @@
       "title": "Linux man-pages openat documentation",
       "url": "https://www.kernel.org/pub/linux/docs/man-pages/book/man-pages-6.17.pdf#page=573",
       "accessed_at": "2026-12-08"
+    }
+  ],
+  "follow_up_reviews": [
+    {
+      "reviewed_at": "2026-12-09",
+      "reviewer": "Codex-assisted internal review",
+      "source_commit": "fe472e29bff21e97d81752ce9de086d5620622cc",
+      "files": [
+        "namespace.ts"
+      ],
+      "scope": "Compared namespace.ts with its prior reviewed fingerprint. The only source change is the import of fixed host or UI bindings from the canonical core. The called binding, arguments, and provider implementations are identical."
     }
   ]
 }
