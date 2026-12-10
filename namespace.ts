@@ -1,5 +1,4 @@
-import { parseJson } from "ziran";
-import { service } from "ziran";
+import { native, service } from "ziran";
 
 export type NamespaceRequest =
   | { op: "pwd" }
@@ -18,29 +17,11 @@ export type NamespaceResult =
   | { ok: false; error: string; message: string };
 
 const invoke = service("namespace");
+const requestNamespace: (
+  transport: (request: string) => string | undefined,
+  request: NamespaceRequest
+) => NamespaceResult = native("namespace.request");
 
 export function namespaceRequest(request: NamespaceRequest): NamespaceResult {
-  const reply = invoke(JSON.stringify(request));
-  if (reply === undefined) {
-    return { ok: false, error: "unavailable", message: "Namespace is unavailable" };
-  }
-  const parsed = parseJson(reply);
-  const value = parsed.value;
-  if (
-    parsed.ok &&
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value)
-  ) {
-    const result = value as NamespaceResult;
-    if (
-      result.ok === true ||
-      (result.ok === false &&
-        typeof result.error === "string" &&
-        typeof result.message === "string")
-    ) {
-      return result;
-    }
-  }
-  return { ok: false, error: "protocol", message: "Invalid namespace reply" };
+  return requestNamespace(invoke, request);
 }
