@@ -1,5 +1,9 @@
 {
   "prepare": "zx_namespace_prepare",
   "native": {"sources": ["posix.c"]},
-  "web": null
+  "web": {
+    "sources": ["posix.c"],
+    "adapter": "web.js",
+    "register": "zx_namespace_prepare"
+  }
 }

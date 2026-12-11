@@ -1,6 +1,12 @@
 #define _POSIX_C_SOURCE 200809L
 #include "namespace.h"
+#ifdef __EMSCRIPTEN__
+#include "platform/web/service.h"
+extern const char zx_app_root[];
+extern char *zx_namespace_web_root(const char *app_root);
+#else
 #include "services.h"
+#endif
 #include "zx/json.h"
 #include <dirent.h>
 #include <errno.h>
@@ -12,9 +18,17 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { PATH_LIMIT = 4096, TEXT_LIMIT = 1024 * 1024, LIST_LIMIT = 4096 };
+enum {
+  PATH_LIMIT = 4096,
+  TEXT_LIMIT = 1024 * 1024,
+  LIST_LIMIT = 4096,
+  REQUEST_LIMIT = (TEXT_LIMIT + PATH_LIMIT) * 6 + 128
+};
 
 struct ZxNamespace {
+#ifdef __EMSCRIPTEN__
+  ZxRuntime codec;
+#endif
   int root;
   unsigned temporary;
   char cwd[PATH_LIMIT];
@@ -63,6 +77,17 @@ static int normalized(ZxNamespace *space, const char *input, char path[PATH_LIMI
     }
   }
   path[length] = 0;
+#ifdef __EMSCRIPTEN__
+  // Emscripten readdir reserves 256 bytes including the terminating NUL.
+  for (const char *name = path + 1; *name;) {
+    size_t size = strcspn(name, "/");
+    if (size > 255) {
+      errno = ENAMETOOLONG;
+      return 0;
+    }
+    name += size + (name[size] == '/');
+  }
+#endif
   return 1;
 }
 
@@ -436,8 +461,7 @@ static int remove_path(int fd, const char *name) {
 
 static ZxValue request(ZxRuntime *r, void *context, ZxValue input) {
   ZxNamespace *space = context;
-  if (input.type != ZX_STRING ||
-      input.heap->length > (TEXT_LIMIT + PATH_LIMIT) * 6 + 128) {
+  if (input.type != ZX_STRING || input.heap->length > REQUEST_LIMIT) {
     return failure(r, "invalid-request", "Expected a bounded JSON request");
   }
   ZxValue parsed = zx_json_parse(r, input, 1), object = field(r, parsed, "value");
@@ -510,11 +534,15 @@ static ZxValue request(ZxRuntime *r, void *context, ZxValue input) {
     close(file);
     return result;
   }
+  // Browser filesystem calls are synchronous within one runtime. The command
+  // host holds the mount's Web Lock across load, execution and persistence.
+#ifndef __EMSCRIPTEN__
   if (flock(fd, LOCK_EX | LOCK_NB)) {
     error = errno;
     close(fd);
     return system_error(r, error);
   }
+#endif
   int result;
   if (write) {
     ZxValue text = field(r, object, "text"), append = field(r, object, "append");
@@ -550,8 +578,68 @@ static ZxValue request(ZxRuntime *r, void *context, ZxValue input) {
 
 static void drop(void *context) {
   ZxNamespace *space = context;
-  close(space->root);
+  if (space->root >= 0) {
+    close(space->root);
+  }
+#ifdef __EMSCRIPTEN__
+  zx_dispose(&space->codec);
+#endif
   free(space);
+}
+
+#ifdef __EMSCRIPTEN__
+static ptrdiff_t call_web(void *state, ptrdiff_t length, const uint16_t **response) {
+  ZxNamespace *space = state;
+  // Keep reply storage alive until the browser copies it. Each call owns a
+  // separate codec, so no request can accumulate in the guest runtime.
+  ZxRuntime *r = &space->codec;
+  zx_dispose(r);
+  // The command host mounts its working directory just before guest startup.
+  if (space->root < 0) {
+    char *root = zx_namespace_web_root(zx_app_root);
+    if (root) {
+      space->root = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+      free(root);
+    }
+  }
+  ZxValue output;
+  if (space->root < 0) {
+    output = system_error(r, ENODEV);
+  } else {
+    ZxValue input = zx_void();
+    if (length >= 0 && length <= REQUEST_LIMIT) {
+      uint16_t *units = malloc((length + 1) * sizeof *units);
+      if (!units) {
+        return -1;
+      }
+      zx_web_request_units(0, length, units);
+      input = zx_string(r, units, length);
+      free(units);
+    }
+    output = request(r, space, input);
+  }
+  *response = output.heap->text;
+  return (ptrdiff_t)output.heap->length;
+}
+#endif
+
+static ZxNamespace *attach(ZxRuntime *r, int fd) {
+  ZxNamespace *space = calloc(1, sizeof(*space));
+  if (!space) {
+    if (fd >= 0) {
+      close_after(fd, -1);
+    }
+    return NULL;
+  }
+  space->root = fd;
+  strcpy(space->cwd, "/");
+#ifdef __EMSCRIPTEN__
+  (void)r;
+  zx_web_register_service("namespace", call_web, drop, space);
+#else
+  zx_register_service(r, "namespace", request, space, drop);
+#endif
+  return space;
 }
 
 ZxNamespace *zx_namespace_prepare_root(ZxRuntime *r, const char *root) {
@@ -560,24 +648,19 @@ ZxNamespace *zx_namespace_prepare_root(ZxRuntime *r, const char *root) {
     return NULL;
   }
   int fd = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-  if (fd < 0) {
-    return NULL;
-  }
-  ZxNamespace *space = calloc(1, sizeof(*space));
-  if (!space) {
-    close_after(fd, -1);
-    return NULL;
-  }
-  space->root = fd;
-  strcpy(space->cwd, "/");
-  zx_register_service(r, "namespace", request, space, drop);
-  return space;
+  return fd < 0 ? NULL : attach(r, fd);
 }
 
 void zx_namespace_prepare(ZxRuntime *r, void *platform) {
   (void)platform;
+#ifdef __EMSCRIPTEN__
+  if (!attach(r, -1)) {
+    zx_error("namespace: cannot allocate browser filesystem context");
+  }
+#else
   const char *root = getenv("ZX_NAMESPACE_ROOT");
   if (!zx_namespace_prepare_root(r, root)) {
     zx_error("namespace: cannot open the explicitly configured ZX_NAMESPACE_ROOT");
   }
+#endif
 }

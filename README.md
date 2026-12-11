@@ -21,3 +21,17 @@ Directory traversal opens each component with `O_NOFOLLOW`. Symlinks can
 appear as `other` in a listing and cannot be followed. The configured root
 and its mount and hard-link contents remain under the embedding user's
 control. See [the source review](audit/README.md) for the threat boundary.
+
+## Browser filesystem
+
+The browser runs the same C filesystem provider on Emscripten. Its default
+root is the runtime's `/app` directory. Set `ZIRAN_WEB_ASSETS` at build time
+to populate that directory. The page can modify its own copy until the
+runtime closes. These writes do not change the original assets.
+
+An embedding page can set `window.ziranNamespaceRoot` before startup to
+select an existing directory in the browser filesystem. An invalid or
+missing configured directory returns `unavailable`. For a program using
+`ziran/process/command`, set the root to `"."` to use the command's
+IndexedDB working directory across invocations. The command host serializes
+access with a Web Lock. Directory entries are limited to 255 UTF-8 bytes.
