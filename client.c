@@ -1,38 +1,30 @@
-#include "zx/json.h"
+#include <ziran_value.h>
 
-static ZxValue field(ZxRuntime *r, ZxValue object, const char *key) {
-  return zx_get(r, object, zx_utf8(r, key));
+static zx_value failure(const char *error, const char *message) {
+  zx_value result = zxv_object();
+  zxv_set(result, zxv_string("ok"), zxv_boolean(0));
+  zxv_set(result, zxv_string("error"), zxv_string(error));
+  zxv_set(result, zxv_string("message"), zxv_string(message));
+  return result;
 }
 
-static ZxValue failure(ZxRuntime *r, const char *error, const char *message) {
-  ZxValue keys[] = {zx_utf8(r, "ok"), zx_utf8(r, "error"), zx_utf8(r, "message")};
-  ZxValue values[] = {zx_boolean(0), zx_utf8(r, error), zx_utf8(r, message)};
-  return zx_object(r, keys, values, 3);
-}
-
-static ZxValue request(ZxRuntime *r, ZxValue self, const ZxValue *args, size_t count) {
-  (void)self;
-  if (count != 2) {
-    return failure(r, "protocol", "Invalid namespace reply");
+zx_value namespace_request(zx_value request) {
+  zx_value wire = zxv_json_stringify(request);
+  zx_value reply = zxv_call1(zxv_service("namespace"), wire);
+  if (zxv_equal(reply, zxv_undefined())) {
+    return failure("unavailable", "Namespace is unavailable");
   }
-  ZxValue wire = zx_json_stringify(r, args[1]);
-  ZxValue reply = zx_call(r, args[0], &wire, 1);
-  if (reply.type == ZX_VOID) {
-    return failure(r, "unavailable", "Namespace is unavailable");
-  }
-  ZxValue result = field(r, zx_json_parse(r, reply, 1), "value");
-  if (result.type == ZX_OBJECT) {
-    ZxValue ok = field(r, result, "ok");
-    if (ok.type == ZX_BOOLEAN &&
-        (ok.number != 0 || (field(r, result, "error").type == ZX_STRING &&
-                            field(r, result, "message").type == ZX_STRING))) {
+  zx_value parsed = zxv_json_parse_safe(reply);
+  zx_value result = zxv_get(parsed, zxv_string("value"));
+  if (zxv_equal(zxv_typeof(result), zxv_string("object")) &&
+      !zxv_equal(result, zxv_null()) && !zxv_is_array(result)) {
+    zx_value ok = zxv_get(result, zxv_string("ok"));
+    if (zxv_equal(ok, zxv_boolean(1)) ||
+        (zxv_equal(ok, zxv_boolean(0)) &&
+         zxv_is_string(zxv_get(result, zxv_string("error"))) &&
+         zxv_is_string(zxv_get(result, zxv_string("message"))))) {
       return result;
     }
   }
-  return failure(r, "protocol", "Invalid namespace reply");
-}
-
-void zx_namespace_register(ZxRuntime *r, void *platform) {
-  (void)platform;
-  zx_register_native(r, "namespace.request", request);
+  return failure("protocol", "Invalid namespace reply");
 }

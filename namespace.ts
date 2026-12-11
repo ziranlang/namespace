@@ -1,4 +1,4 @@
-import { native, service } from "ziran";
+import { namespace_request } from "./client.c";
 
 export type NamespaceRequest =
   | { op: "pwd" }
@@ -16,12 +16,6 @@ export type NamespaceResult =
   | { ok: true; cwd?: string; entries?: NamespaceEntry[]; text?: string }
   | { ok: false; error: string; message: string };
 
-const invoke = service("namespace");
-const requestNamespace: (
-  transport: (request: string) => string | undefined,
+export const namespaceRequest = namespace_request as (
   request: NamespaceRequest
-) => NamespaceResult = native("namespace.request");
-
-export function namespaceRequest(request: NamespaceRequest): NamespaceResult {
-  return requestNamespace(invoke, request);
-}
+) => NamespaceResult;

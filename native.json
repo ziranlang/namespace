@@ -1,4 +1,0 @@
-{
-  "register": "zx_namespace_register",
-  "sources": ["client.c"]
-}

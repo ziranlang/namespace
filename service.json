@@ -1,4 +1,5 @@
 {
   "prepare": "zx_namespace_prepare",
-  "native": {"sources": ["posix.c"]}
+  "native": {"sources": ["posix.c"]},
+  "web": null
 }

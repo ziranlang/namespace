@@ -5,5 +5,5 @@
   "entries": {
     "namespace": {"source": "namespace.ts", "kind": "library"}
   },
-  "hosts": {"service": "service.json", "native": "native.json", "include": ["namespace.h", "audit/"]}
+  "hosts": {"service": "service.json", "link_service": true, "include": ["namespace.h", "audit/"]}
 }
