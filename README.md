@@ -35,3 +35,70 @@ missing configured directory returns `unavailable`. For a program using
 `ziran/process/command`, set the root to `"."` to use the command's
 IndexedDB working directory across invocations. The command host serializes
 access with a Web Lock. Directory entries are limited to 255 UTF-8 bytes.
+
+## Desktop entries
+
+The three additional entries compile into ZX. All use version 1 of the same
+rooted namespace service. None require a display, file picker or shell.
+
+```ts
+import { openDirectory, tickDirectory, closeDirectory } from "ziran/namespace/directory";
+import { startFileJob, stepFileJob } from "ziran/namespace/operations";
+
+const folder = openDirectory("/", { hidden: true, sort: "name" });
+while (folder.loading) tickDirectory(folder, 0);
+const first = folder.entries[0];
+closeDirectory(folder);
+if (first && first.kind === "file") {
+  const job = startFileJob([{
+    action: "copy", path: `/${first.name}`, expected: first.revision,
+    destination: `/${first.name}.copy`
+  }]);
+  while (job.status === "running") stepFileJob(job, 8);
+  // Inspect job.results for each destination, conflict or error.
+}
+```
+
+- **`directory`** returns the first page on open. In a view, call
+  `tickDirectory(model, milliseconds)` once per frame with a monotonic clock.
+  It reads at most one more page or polls a watch and returns whether the
+  published state changed. `refreshDirectory` starts a fresh scan. Later pages
+  replace the initial rows together in sorted order. A failed refresh preserves
+  the displayed rows. Read `error` and `watchError` separately. `sortFiles`
+  accepts name, size, modified or type, with optional reverse order.
+  `closeDirectory` releases both cursor and watch. Do this on navigation and
+  unmount. Keep one model per subscription.
+- **`filesystem`** exposes `filesystem({ action: "capabilities" })`, `resolve`,
+  `stat`, `list` and `next` (128 entries per page), `watch` and `poll`, plus
+  individual mutations and streams. A missing cursor ends a listing. Close
+  abandoned cursors, watches and readers with `close`. Use `openRead` and
+  `openWrite` with `read`/`write` or direct `transfer` (64 KiB per call).
+  `finish` consumes the writer and commits a new file. Closing a writer before
+  finish discards its staging file. Failures carry `ok: false`, `error` and
+  `message`. See [the typed requests and results](filesystem.ts).
+- **`operations`** accepts canonical absolute non-root paths. A `FileTask`
+  describes copy, move, rename, link, create, mkdir, trash, restore, delete or
+  purge. `stepFileJob` runs up to 128 steps. `cancelFileJob` closes active
+  resources. A cancelled or partial batch reports committed entries per task.
+  Completed children stay committed. A move tries rename and streams across
+  filesystems only for a cross-device result. Destinations must be unused.
+  `reverseFileJob` creates a new job for reversible completed tasks in reverse
+  order, including a revision check. Delete and purge are permanent. Callers
+  must obtain confirmation before invoking them.
+
+Use `FileEntry.name` as returned when joining paths. Literal backslashes are
+escaped as `\\` and control or invalid UTF-8 bytes as `\xHH`. An entry's `id`
+identifies the underlying device and inode. Hard links can share this ID.
+`revision` additionally includes change time and size. An `expected` revision
+rejects an intervening change. Directory traversal never follows symlinks.
+Copying a symlink copies its target text.
+
+Linux supports inotify and Trash. With the system root, the provider uses
+`$XDG_DATA_HOME/Trash` (by default `~/.local/share/Trash`) with
+[Trash metadata](https://specifications.freedesktop.org/trash/latest/).
+A restricted root keeps its own `.Trash-<uid>` inside that namespace.
+A failed move to Trash leaves the original in place, including on a different
+filesystem. `trashPath` gives the files directory. `trashInfo` resolves the
+original path. Restore refuses to replace another entry. Purge removes the
+matching metadata after removing the item. Browser mounts support the paged
+model and byte streams. Watches and Trash report unsupported there.

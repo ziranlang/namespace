@@ -1,3 +1,6 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #define _POSIX_C_SOURCE 200809L
 #include "namespace.h"
 #ifdef __EMSCRIPTEN__
@@ -31,6 +34,9 @@ struct ZxNamespace {
 #endif
   int root;
   unsigned temporary;
+  unsigned serial;
+  unsigned char *transfer;
+  struct FsResource *resources;
   char cwd[PATH_LIMIT];
 };
 
@@ -198,6 +204,12 @@ static ZxValue failure(ZxRuntime *r, const char *code, const char *message) {
 
 static ZxValue system_error(ZxRuntime *r, int error) {
   switch (error) {
+  case EXDEV:
+    return failure(r, "cross-device", "Paths are on different filesystems");
+  case ESTALE:
+    return failure(r, "changed", "The original entry changed during this operation");
+  case ENOTSUP:
+    return failure(r, "unsupported", "The filesystem does not support this operation");
   case ENOENT:
     return failure(r, "not-found", "Path does not exist");
   case ENOTDIR:
@@ -231,21 +243,7 @@ static ZxValue system_error(ZxRuntime *r, int error) {
   }
 }
 
-static int scalar_string(ZxValue text) {
-  if (text.type != ZX_STRING) {
-    return 0;
-  }
-  for (size_t i = 0; i < text.heap->length; i++) {
-    uint16_t unit = text.heap->text[i];
-    if (unit >= 0xd800 && unit <= 0xdfff) {
-      if (unit >= 0xdc00 || ++i == text.heap->length || text.heap->text[i] < 0xdc00 ||
-          text.heap->text[i] > 0xdfff) {
-        return 0;
-      }
-    }
-  }
-  return 1;
-}
+#include "path-codec.h"
 
 static ZxValue utf8(ZxRuntime *r, const char *bytes, size_t size) {
   ZxValue unicode = zx_utf8_bytes(r, bytes, size);
@@ -459,6 +457,8 @@ static int remove_path(int fd, const char *name) {
   return unlinkat(fd, name, S_ISDIR(state.st_mode) ? AT_REMOVEDIR : 0);
 }
 
+#include "filesystem-host.h"
+
 static ZxValue request(ZxRuntime *r, void *context, ZxValue input) {
   ZxNamespace *space = context;
   if (input.type != ZX_STRING || input.heap->length > REQUEST_LIMIT) {
@@ -474,6 +474,10 @@ static ZxValue request(ZxRuntime *r, void *context, ZxValue input) {
   }
   size_t size;
   char *op = zx_to_utf8_bytes(r, action, &size);
+  if (size == 2 && !memcmp(op, "fs", 2)) {
+    free(op);
+    return fs_request(r, space, object);
+  }
   int pwd = size == 3 && !memcmp(op, "pwd", 3);
   int cd = size == 2 && !memcmp(op, "cd", 2);
   int list = size == 4 && !memcmp(op, "list", 4);
@@ -578,12 +582,16 @@ static ZxValue request(ZxRuntime *r, void *context, ZxValue input) {
 
 static void drop(void *context) {
   ZxNamespace *space = context;
+  while (space->resources) {
+    fs_release(space, space->resources);
+  }
   if (space->root >= 0) {
     close(space->root);
   }
 #ifdef __EMSCRIPTEN__
   zx_dispose(&space->codec);
 #endif
+  free(space->transfer);
   free(space);
 }
 

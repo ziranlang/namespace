@@ -1,0 +1,72 @@
+import { filesystem_request } from "./filesystem.c";
+import "./client.c";
+
+export interface FileEntry {
+  name: string;
+  kind: "file" | "directory" | "other";
+  link: boolean;
+  id: string;
+  revision: string;
+  size: number;
+  modified: number;
+  mode: number;
+}
+
+export type FileRequest =
+  | { action: "trashPath" | "capabilities" }
+  | {
+      action:
+        | "resolve"
+        | "list"
+        | "stat"
+        | "watch"
+        | "openRead"
+        | "openWrite"
+        | "mkdir"
+        | "create"
+        | "unlink"
+        | "trash"
+        | "trashInfo"
+        | "restore"
+        | "forget"
+        | "text";
+      path: string;
+      expected?: string;
+    }
+  | {
+      action: "rename" | "link" | "copyLink";
+      path: string;
+      destination: string;
+      expected?: string;
+    }
+  | { action: "next" | "close" | "poll"; handle: number }
+  | { action: "read"; handle: number; limit?: number }
+  | { action: "write"; handle: number; bytes: number[] }
+  | { action: "transfer"; handle: number; target: number }
+  | { action: "finish"; handle: number; source?: number };
+
+export type FileResult =
+  | { ok: false; error: string; message: string }
+  | {
+      ok: true;
+      entry?: FileEntry;
+      path?: string;
+      text?: string;
+      warning?: string;
+      version?: number;
+      watch?: boolean;
+      trash?: boolean;
+      pageSize?: number;
+      chunkSize?: number;
+      entries?: FileEntry[];
+      cursor?: number;
+      handle?: number;
+      count?: number;
+      id?: string;
+      bytes?: number[];
+      changed?: boolean;
+      detached?: boolean;
+      overflow?: boolean;
+    };
+
+export const filesystem = filesystem_request as (request: FileRequest) => FileResult;
