@@ -1,6 +1,7 @@
 {
   "format": 1,
   "name": "ziran/namespace",
+  "license": "BSD-3-Clause",
   "description": "Rooted directories, byte streams and cancellable file operations.",
   "entries": {
     "namespace": {
@@ -30,5 +31,6 @@
       "trash-host.h",
       "audit/"
     ]
-  }
+  },
+  "assets": ["LICENSE"]
 }
