@@ -274,7 +274,7 @@ static ZxValue trash_action(ZxRuntime *r, ZxNamespace *space, FsTrash *trash,
       fs_set(r, reply, "path", fs_display(r, original));
       fs_set(r, reply, "warning",
              zx_utf8(r, "Restored, but the Trash record could not be removed"));
-      return zx_json_stringify(r, reply);
+      return namespace_wire(r, reply);
     }
   }
   return outcome(r, "path", fs_display(r, original));

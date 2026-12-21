@@ -10,7 +10,7 @@ extern char *zx_namespace_web_root(const char *app_root);
 #else
 #include "services.h"
 #endif
-#include "zx/json.h"
+#include "../json/host.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -187,19 +187,29 @@ static ZxValue field(ZxRuntime *r, ZxValue object, const char *key) {
   return zx_get(r, object, zx_utf8(r, key));
 }
 
+/* Replies are raw JSON data. A value with no RFC 8259 form is a defect in
+ * this provider: fail with its name instead of dropping it. */
+static ZxValue namespace_wire(ZxRuntime *r, ZxValue data) {
+  ZiranJsonHostResult written = ziran_json_host_write(r, data);
+  if (written.error) {
+    zx_error("namespace JSON data: %s", written.error);
+  }
+  return written.value;
+}
+
 static ZxValue outcome(ZxRuntime *r, const char *key, ZxValue value) {
   ZxValue answer = zx_object(r, NULL, NULL, 0);
   zx_set(r, answer, zx_utf8(r, "ok"), zx_boolean(1));
   if (key) {
     zx_set(r, answer, zx_utf8(r, key), value);
   }
-  return zx_json_stringify(r, answer);
+  return namespace_wire(r, answer);
 }
 
 static ZxValue failure(ZxRuntime *r, const char *code, const char *message) {
   ZxValue keys[] = {zx_utf8(r, "ok"), zx_utf8(r, "error"), zx_utf8(r, "message")};
   ZxValue values[] = {zx_boolean(0), zx_utf8(r, code), zx_utf8(r, message)};
-  return zx_json_stringify(r, zx_object(r, keys, values, 3));
+  return namespace_wire(r, zx_object(r, keys, values, 3));
 }
 
 static ZxValue system_error(ZxRuntime *r, int error) {
@@ -464,7 +474,7 @@ static ZxValue request(ZxRuntime *r, void *context, ZxValue input) {
   if (input.type != ZX_STRING || input.heap->length > REQUEST_LIMIT) {
     return failure(r, "invalid-request", "Expected a bounded JSON request");
   }
-  ZxValue parsed = zx_json_parse(r, input, 1), object = field(r, parsed, "value");
+  ZxValue object = ziran_json_host_read(r, input).value;
   if (object.type != ZX_OBJECT) {
     return failure(r, "invalid-request", "Expected a JSON object");
   }

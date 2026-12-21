@@ -201,7 +201,7 @@ static ZxValue fs_page(ZxRuntime *r, ZxNamespace *space, FsResource *it) {
   ZxValue reply = fs_reply(r);
   fs_set(r, reply, "entries", entries);
   fs_set(r, reply, "cursor", zx_number(cursor));
-  return zx_json_stringify(r, reply);
+  return namespace_wire(r, reply);
 }
 
 static int fs_rename(int from, const char *name, int to, const char *dest) {
@@ -415,7 +415,7 @@ static ZxValue fs_poll(ZxRuntime *r, FsResource *it) {
   fs_set(r, result, "changed", zx_boolean(changed || overflow || detached));
   fs_set(r, result, "overflow", zx_boolean(overflow));
   fs_set(r, result, "detached", zx_boolean(detached));
-  return zx_json_stringify(r, result);
+  return namespace_wire(r, result);
 #else
   (void)it;
   return system_error(r, ENOTSUP);
@@ -714,7 +714,7 @@ static ZxValue fs_request(ZxRuntime *r, ZxNamespace *space, ZxValue req) {
     fs_set(r, caps, "version", zx_number(1));
     fs_set(r, caps, "pageSize", zx_number(FS_PAGE));
     fs_set(r, caps, "chunkSize", zx_number(FS_CHUNK));
-    return zx_json_stringify(r, caps);
+    return namespace_wire(r, caps);
   }
   if (field(r, req, "handle").type != ZX_VOID) {
     return fs_handle(r, space, req, action, fs_find(space, field(r, req, "handle")));
