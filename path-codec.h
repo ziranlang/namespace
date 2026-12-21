@@ -1,6 +1,6 @@
 #ifndef ZIRAN_NAMESPACE_PATH_CODEC_H
 #define ZIRAN_NAMESPACE_PATH_CODEC_H
-#include "zx/json.h"
+#include "zx/runtime.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
