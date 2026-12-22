@@ -187,7 +187,7 @@ static ZxValue fs_page(ZxRuntime *r, ZxNamespace *space, FsResource *it) {
       continue;
     }
     ZxValue entry = fs_entry(r, dent->d_name, &st);
-    zx_method(r, entries, zx_utf8(r, "push"), &entry, 1);
+    zx_array_push(r, entries, entry);
     count++;
   }
   unsigned cursor = it->id;
@@ -503,7 +503,7 @@ static ZxValue fs_handle(ZxRuntime *r, ZxNamespace *space, ZxValue req,
     ZxValue bytes = zx_array(r, NULL, 0);
     for (ssize_t i = 0; i < n; i++) {
       ZxValue value = zx_number(data[i]);
-      zx_method(r, bytes, zx_utf8(r, "push"), &value, 1);
+      zx_array_push(r, bytes, value);
     }
     return outcome(r, "bytes", bytes);
   }

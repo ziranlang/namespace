@@ -357,7 +357,7 @@ static ZxValue list_entries(ZxRuntime *r, int fd) {
         ZxValue values[] = {name, zx_utf8(r, entries[i].kind),
                             zx_number(entries[i].size)};
         ZxValue entry = zx_object(r, keys, values, 3);
-        zx_method(r, list, zx_utf8(r, "push"), &entry, 1);
+        zx_array_push(r, list, entry);
       }
     }
     free(entries[i].name);
