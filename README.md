@@ -93,7 +93,10 @@ if (first && first.kind === "file") {
   purge. `stepFileJob` runs up to 128 steps. `cancelFileJob` closes active
   resources. A cancelled or partial batch reports committed entries per task.
   Completed children stay committed. A move tries rename and streams across
-  filesystems only for a cross-device result. Destinations must be unused.
+  filesystems only for a cross-device result. Destinations must be unused unless a regular file copy or move specifies the
+  exact existing destination revision in `replace`. Replacements stage the
+  incoming data first, preserve the prior file in Trash at commit and include
+  its restoration in undo. The final rename still requires an unused name.
   `reverseFileJob` creates a new job for reversible completed tasks in reverse
   order, including a revision check. Delete and purge are permanent. Callers
   must obtain confirmation before invoking them.

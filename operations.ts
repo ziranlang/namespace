@@ -22,6 +22,8 @@ export type FileTask = {
   path: string;
   destination?: string;
   expected?: string;
+  /** Revision of the regular destination file to preserve in Trash before commit. */
+  replace?: string;
 };
 export type FileOutcome = {
   path: string;

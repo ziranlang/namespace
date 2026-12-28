@@ -258,10 +258,16 @@ static ZxValue fs_stream(ZxRuntime *r, ZxNamespace *space, int parent_fd,
   char temporary[80];
   if (writing) {
     struct stat st;
+    /* A replacement may stage beside a matching file. Finish still never
+     * overwrites it, even when another writer races the final rename. */
     if (!fstatat(parent_fd, name, &st, AT_SYMLINK_NOFOLLOW)) {
-      return system_error(r, EEXIST);
-    }
-    if (errno != ENOENT) {
+      if (field(r, req, "expected").type != ZX_STRING || !S_ISREG(st.st_mode)) {
+        return system_error(r, EEXIST);
+      }
+      if (!fs_matches(r, req, &st)) {
+        return system_error(r, ESTALE);
+      }
+    } else if (errno != ENOENT || field(r, req, "expected").type != ZX_VOID) {
       return system_error(r, errno);
     }
     snprintf(temporary, sizeof temporary, ".zx-transfer-%ld-%u", (long)getpid(),

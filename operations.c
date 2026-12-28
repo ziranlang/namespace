@@ -150,11 +150,45 @@ static void transfer_chunk(zx_value job, zx_value frame) {
     increment(job, "bytes", count);
     return;
   }
+  /* Keep the old name untouched during transfer and cancellation. Only
+   * displace it at EOF, in the same job step as the no-clobber commit. */
+  zx_value task = get_field(frame, "task"), replace = get_field(task, "replace");
+  zx_value restore = zxv_undefined();
+  if (zxv_truth(replace)) {
+    zx_value trash = path_request("trash", get_field(task, "destination"));
+    put_field(trash, "expected", replace);
+    zx_value saved = filesystem_request(trash);
+    if (!succeeded(saved)) {
+      record_result(job, saved);
+      return;
+    }
+    zx_value path = get_field(saved, "path");
+    restore = path_request("restore", path);
+    zx_value info = filesystem_request(path_request("stat", path));
+    if (!succeeded(info)) {
+      increment(job, "committed", 1);
+      record_result(
+          job, file_error("partial",
+                          "Previous file moved to Trash but could not be inspected"));
+      return;
+    }
+    put_field(restore, "expected", get_field(get_field(info, "entry"), "revision"));
+  }
   zx_value finish = handle_request("finish", writer);
   put_field(finish, "source", reader);
   zx_value result = filesystem_request(finish);
   put_field(frame, "writer", zxv_number(0));
   close_handle(frame, "reader");
+  if (zxv_truth(restore)) {
+    if (succeeded(result)) {
+      append_value(get_field(job, "inverse"), restore);
+    } else if (!succeeded(filesystem_request(restore))) {
+      increment(job, "committed", 1);
+      append_value(get_field(job, "inverse"), restore);
+      result = file_error("partial",
+                          "Replacement failed. Recover the previous file from Trash.");
+    }
+  }
   complete_frame(job, frame, result);
 }
 
@@ -272,7 +306,26 @@ static void begin_frame(zx_value job, zx_value frame) {
   }
   zx_value entry = get_field(stat, "entry");
   put_field(frame, "entry", entry);
-  if (!deleting) {
+  zx_value replace = get_field(task, "replace");
+  if (!deleting && zxv_truth(replace)) {
+    zx_value existing = filesystem_request(path_request("stat", dest));
+    if (!succeeded(existing)) {
+      record_result(job, existing);
+      return;
+    }
+    zx_value old = get_field(existing, "entry");
+    if (!string_is(get_field(entry, "kind"), "file") ||
+        !string_is(get_field(old, "kind"), "file") ||
+        zxv_equal(get_field(old, "id"), get_field(entry, "id")) ||
+        !zxv_equal(get_field(old, "revision"), replace)) {
+      record_result(
+          job, file_error("conflict", "Expected a different unchanged regular file"));
+      return;
+    }
+    if (string_is(action, "move")) {
+      put_field(frame, "removeSource", zxv_boolean(1));
+    }
+  } else if (!deleting) {
     zx_value check = task_request(task, "checkDestination");
     if (!succeeded(check)) {
       record_result(job, check);
@@ -322,7 +375,11 @@ static void begin_frame(zx_value job, zx_value frame) {
     return;
   }
   put_field(frame, "reader", get_field(reader, "handle"));
-  zx_value writer = filesystem_request(path_request("openWrite", dest));
+  zx_value write_request = path_request("openWrite", dest);
+  if (zxv_truth(replace)) {
+    put_field(write_request, "expected", replace);
+  }
+  zx_value writer = filesystem_request(write_request);
   if (!succeeded(writer)) {
     record_result(job, writer);
     return;

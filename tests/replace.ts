@@ -1,0 +1,93 @@
+import { filesystem } from "ziran/namespace/filesystem";
+import {
+  startFileJob,
+  stepFileJob,
+  cancelFileJob,
+  reverseFileJob
+} from "ziran/namespace/operations";
+import type { FileJob } from "ziran/namespace/operations";
+
+function check(path: string, expected: string): void {
+  const result = filesystem({ action: "text", path });
+  if (!result.ok || result.text !== expected) {
+    throw new Error("Incorrect content " + path);
+  }
+}
+
+function revision(path: string): string {
+  const result = filesystem({ action: "stat", path });
+  if (!result.ok || !result.entry) {
+    throw new Error("Missing " + path);
+  }
+  return result.entry.revision;
+}
+
+function finish(job: FileJob): FileJob {
+  const end = stepFileJob(job, 128);
+  if (end.status !== "done") {
+    throw new Error("Failed job " + JSON.stringify(end.results));
+  }
+  return end;
+}
+
+const path = "/source";
+const destination = "/original";
+const replace = revision(destination);
+const task = { action: "copy" as const, path, destination, replace };
+const staged = stepFileJob(startFileJob([task]), 2);
+check(destination, "old");
+cancelFileJob(staged);
+check(destination, "old");
+if (
+  stepFileJob(startFileJob([{ ...task, replace: "stale" }]), 128).status !== "failed"
+) {
+  throw new Error("Stale replace");
+}
+check(destination, "old");
+const done = finish(startFileJob([task]));
+check(destination, "new");
+check(path, "new");
+const undo = finish(reverseFileJob(done));
+check(destination, "old");
+const redo = finish(reverseFileJob(undo));
+check(destination, "new");
+finish(reverseFileJob(redo));
+const move = finish(
+  startFileJob([{ action: "move", path, destination, replace: revision(destination) }])
+);
+check(destination, "new");
+if (filesystem({ action: "stat", path }).ok) {
+  throw new Error("Move retained source");
+}
+finish(reverseFileJob(move));
+check(path, "new");
+check(destination, "old");
+const racing = stepFileJob(
+  startFileJob([{ ...task, replace: revision(destination) }]),
+  2
+);
+const changed = filesystem({
+  action: "chmod",
+  path: destination,
+  mode: 384,
+  expected: revision(destination)
+});
+if (!changed.ok || stepFileJob(racing, 128).status !== "failed") {
+  throw new Error("Concurrent destination change lost");
+}
+check(destination, "old");
+const rollback = stepFileJob(
+  startFileJob([{ ...task, replace: revision(destination) }]),
+  2
+);
+const sourceChanged = filesystem({
+  action: "chmod",
+  path,
+  mode: 384,
+  expected: revision(path)
+});
+if (!sourceChanged.ok || stepFileJob(rollback, 128).status !== "failed") {
+  throw new Error("Changed source committed");
+}
+check(destination, "old");
+console.log("replace passed");
