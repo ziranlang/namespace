@@ -91,3 +91,37 @@ if (!sourceChanged.ok || stepFileJob(rollback, 128).status !== "failed") {
 }
 check(destination, "old");
 console.log("replace passed");
+
+finish(
+  startFileJob([
+    { action: "mkdir", path: "/merge" },
+    { action: "create", path: "/merge/.child" }
+  ])
+);
+const folder = filesystem({ action: "stat", path: "/merge" });
+if (!folder.ok || !folder.entry) throw new Error("No merge folder");
+const prune = {
+  action: "trash" as const,
+  path: "/merge",
+  expected: folder.entry.id,
+  emptyOnly: true
+};
+const retained = finish(startFileJob([prune]));
+if (retained.committed || retained.inverse.length)
+  throw new Error("Nonempty folder lost");
+revision("/merge/.child");
+const merged = finish(
+  startFileJob([
+    { action: "move", path: "/merge/.child", destination: "/child" },
+    prune
+  ])
+);
+if (filesystem({ action: "stat", path: "/merge" }).ok)
+  throw new Error("Empty folder remains");
+const restored = finish(reverseFileJob(merged));
+revision("/merge/.child");
+finish(reverseFileJob(restored));
+revision("/child");
+if (filesystem({ action: "stat", path: "/merge" }).ok)
+  throw new Error("Redo retained folder");
+console.log("merge cleanup passed");

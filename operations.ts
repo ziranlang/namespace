@@ -24,6 +24,8 @@ export type FileTask = {
   expected?: string;
   /** Revision of the regular destination file to preserve in Trash before commit. */
   replace?: string;
+  /** Trash a merged directory only if empty. Supply its stable ID as expected. */
+  emptyOnly?: boolean;
 };
 export type FileOutcome = {
   path: string;

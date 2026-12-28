@@ -59,7 +59,8 @@ static void record_result(zx_value job, zx_value reply) {
     }
     put_field(result, "destination", dest);
     zx_value action = get_field(task, "action");
-    if (!string_is(action, "delete") && !string_is(action, "purge")) {
+    if (!string_is(action, "delete") && !string_is(action, "purge") &&
+        !zxv_truth(get_field(reply, "retained"))) {
       zx_value stat = filesystem_request(path_request("stat", dest));
       if (succeeded(stat)) {
         zx_value inverse =
@@ -68,7 +69,14 @@ static void record_result(zx_value job, zx_value reply) {
           put_field(inverse, "action", action);
           put_field(inverse, "destination", get_field(task, "path"));
         }
-        put_field(inverse, "expected", get_field(get_field(stat, "entry"), "revision"));
+        int empty = zxv_truth(get_field(task, "emptyOnly"));
+        if (empty) {
+          put_field(inverse, "emptyOnly", zxv_boolean(1));
+        }
+        // Undo restores the parent before its children. Redo moves those children
+        // first, so identify the parent by ID and check its contents again.
+        const char *key = empty && string_is(action, "restore") ? "id" : "revision";
+        put_field(inverse, "expected", get_field(get_field(stat, "entry"), key));
         append_value(get_field(job, "inverse"), inverse);
       } else {
         put_field(result, "message", get_field(stat, "message"));
@@ -287,6 +295,36 @@ static void begin_frame(zx_value job, zx_value frame) {
         return;
       }
     }
+  }
+  if (string_is(action, "trash") && zxv_truth(get_field(task, "emptyOnly"))) {
+    zx_value stat = task_request(task, "stat");
+    if (!succeeded(stat)) {
+      record_result(job, stat);
+      return;
+    }
+    zx_value entry = get_field(stat, "entry");
+    if (!string_is(get_field(entry, "kind"), "directory") ||
+        !zxv_truth(get_field(task, "expected")) ||
+        !zxv_equal(get_field(entry, "id"), get_field(task, "expected"))) {
+      record_result(job, file_error("conflict", "Expected the original folder"));
+      return;
+    }
+    zx_value page = task_request(task, "list");
+    if (!succeeded(page)) {
+      record_result(job, page);
+      return;
+    }
+    if (zxv_length(get_field(page, "entries")) ||
+        zxv_truth(get_field(page, "cursor"))) {
+      close_handle(page, "cursor");
+      put_field(page, "retained", zxv_boolean(1));
+      record_result(job, page);
+      return;
+    }
+    zx_value trash = path_request("trash", path);
+    put_field(trash, "expected", get_field(entry, "revision"));
+    complete_frame(job, frame, filesystem_request(trash));
+    return;
   }
   if (string_is(action, "create") || string_is(action, "mkdir") ||
       string_is(action, "rename") || string_is(action, "trash") ||
