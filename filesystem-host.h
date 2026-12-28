@@ -4,6 +4,7 @@
 #include <time.h>
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 #include <sys/inotify.h>
+#include <sys/sysmacros.h>
 #include <sys/syscall.h>
 #endif
 
@@ -132,7 +133,41 @@ static int fs_matches(ZxRuntime *r, ZxValue object, const struct stat *st) {
   return 1;
 }
 
-static ZxValue fs_entry(ZxRuntime *r, const char *name, const struct stat *st) {
+/* Read birth time in the same lookup as identity and revision. Do not
+ * substitute ctime on filesystems that omit STATX_BTIME. */
+static int fs_entry_stat(int fd, const char *name, struct stat *st, int64_t *created) {
+  *created = INT64_MIN;
+#if defined(__linux__) && defined(SYS_statx) && defined(STATX_BTIME) &&                \
+    defined(AT_EMPTY_PATH) && !defined(__EMSCRIPTEN__)
+  struct statx sx;
+  if (!syscall(SYS_statx, fd, name, AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH,
+               STATX_BASIC_STATS | STATX_BTIME, &sx)) {
+    memset(st, 0, sizeof *st);
+    st->st_dev = makedev(sx.stx_dev_major, sx.stx_dev_minor);
+    st->st_ino = sx.stx_ino;
+    st->st_mode = sx.stx_mode;
+    st->st_size = sx.stx_size;
+    st->st_uid = sx.stx_uid;
+    st->st_gid = sx.stx_gid;
+    st->st_nlink = sx.stx_nlink;
+    st->st_atim.tv_sec = sx.stx_atime.tv_sec;
+    st->st_mtim.tv_sec = sx.stx_mtime.tv_sec;
+    st->st_ctim.tv_sec = sx.stx_ctime.tv_sec;
+    st->st_ctim.tv_nsec = sx.stx_ctime.tv_nsec;
+    if (sx.stx_mask & STATX_BTIME) {
+      *created = sx.stx_btime.tv_sec;
+    }
+    return 0;
+  }
+  if (errno != ENOSYS && errno != EINVAL && errno != EPERM) {
+    return -1;
+  }
+#endif
+  return *name ? fstatat(fd, name, st, AT_SYMLINK_NOFOLLOW) : fstat(fd, st);
+}
+
+static ZxValue fs_entry(ZxRuntime *r, const char *name, const struct stat *st,
+                        int64_t created) {
   ZxValue entry = zx_object(r, NULL, NULL, 0);
   char id[64];
   fs_identity(st, id);
@@ -151,6 +186,9 @@ static ZxValue fs_entry(ZxRuntime *r, const char *name, const struct stat *st) {
   fs_set(r, entry, "gid", zx_number((double)st->st_gid));
   fs_set(r, entry, "links", zx_number((double)st->st_nlink));
   fs_set(r, entry, "accessed", zx_number((double)st->st_atime));
+  if (created != INT64_MIN) {
+    fs_set(r, entry, "created", zx_number((double)created));
+  }
   fs_set(r, entry, "changed", zx_number((double)st->st_ctime));
   fs_set(r, entry, "modified", zx_number((double)st->st_mtime));
   fs_set(r, entry, "mode", zx_number(st->st_mode & 0777));
@@ -172,7 +210,8 @@ static ZxValue fs_page(ZxRuntime *r, ZxNamespace *space, FsResource *it) {
       continue;
     }
     struct stat st;
-    if (fstatat(it->fd, dent->d_name, &st, AT_SYMLINK_NOFOLLOW) < 0) {
+    int64_t created;
+    if (fs_entry_stat(it->fd, dent->d_name, &st, &created) < 0) {
       if (errno == ENOENT) {
         continue;
       }
@@ -191,7 +230,7 @@ static ZxValue fs_page(ZxRuntime *r, ZxNamespace *space, FsResource *it) {
     if (staging) {
       continue;
     }
-    ZxValue entry = fs_entry(r, dent->d_name, &st);
+    ZxValue entry = fs_entry(r, dent->d_name, &st, created);
     zx_array_push(r, entries, entry);
     count++;
   }
@@ -570,6 +609,7 @@ static ZxValue fs_link_target(ZxRuntime *r, ZxNamespace *space, const char *path
   if (pending[0] == '/') {
     used = 0;
   }
+  int64_t created;
   struct stat st;
   for (;;) {
     const char *part = pending;
@@ -586,7 +626,7 @@ static ZxValue fs_link_target(ZxRuntime *r, ZxNamespace *space, const char *path
       if (folder < 0) {
         return system_error(r, errno);
       }
-      int error = fstat(folder, &st) ? errno : 0;
+      int error = fs_entry_stat(folder, "", &st, &created) ? errno : 0;
       close(folder);
       if (error) {
         return system_error(r, error);
@@ -618,7 +658,7 @@ static ZxValue fs_link_target(ZxRuntime *r, ZxNamespace *space, const char *path
       return system_error(r, errno);
     }
     int error = 0;
-    if (fstatat(dir, leaf, &st, AT_SYMLINK_NOFOLLOW)) {
+    if (fs_entry_stat(dir, leaf, &st, &created)) {
       error = errno;
     } else if (S_ISLNK(st.st_mode)) {
       if (++links > 40) {
@@ -656,7 +696,8 @@ static ZxValue fs_link_target(ZxRuntime *r, ZxNamespace *space, const char *path
   ZxValue reply = fs_reply(r);
   fs_set(r, reply, "path", fs_display(r, resolved));
   fs_set(r, reply, "entry",
-         fs_entry(r, !strcmp(resolved, "/") ? "/" : strrchr(resolved, '/') + 1, &st));
+         fs_entry(r, !strcmp(resolved, "/") ? "/" : strrchr(resolved, '/') + 1, &st,
+                  created));
   return namespace_wire(r, reply);
 }
 
@@ -681,7 +722,8 @@ static ZxValue fs_at(ZxRuntime *r, ZxNamespace *space, ZxValue req, const char *
     }
     close(file);
   }
-  if (fstatat(fd, name, &st, AT_SYMLINK_NOFOLLOW)) {
+  int64_t created;
+  if (fs_entry_stat(fd, name, &st, &created)) {
     return system_error(r, errno);
   }
   if (!fs_matches(r, req, &st)) {
@@ -741,7 +783,8 @@ static ZxValue fs_at(ZxRuntime *r, ZxNamespace *space, ZxValue req, const char *
       error = errno;
     }
     close(target);
-    return error ? system_error(r, error) : outcome(r, "entry", fs_entry(r, name, &st));
+    return error ? system_error(r, error)
+                 : outcome(r, "entry", fs_entry(r, name, &st, created));
   }
   if (!strcmp(action, "directoryMetadata")) {
     ZxValue mode = field(r, req, "mode"), modified = field(r, req, "modified");
@@ -786,7 +829,7 @@ static ZxValue fs_at(ZxRuntime *r, ZxNamespace *space, ZxValue req, const char *
   }
   if (!strcmp(action, "stat") || !strcmp(action, "mkdir") ||
       !strcmp(action, "create")) {
-    return outcome(r, "entry", fs_entry(r, name, &st));
+    return outcome(r, "entry", fs_entry(r, name, &st, created));
   }
   if (!strcmp(action, "unlink")) {
     if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode) && !S_ISLNK(st.st_mode)) {
@@ -932,9 +975,11 @@ static ZxValue fs_request(ZxRuntime *r, ZxNamespace *space, ZxValue req) {
       return fs_page(r, space, it);
     }
     struct stat st;
+    int64_t created;
     ZxValue reply = !strcmp(action, "watch") ? fs_watch(r, space, fd)
-                    : fstat(fd, &st)         ? system_error(r, errno)
-                                     : outcome(r, "entry", fs_entry(r, "/", &st));
+                    : fs_entry_stat(fd, "", &st, &created)
+                        ? system_error(r, errno)
+                        : outcome(r, "entry", fs_entry(r, "/", &st, created));
     close(fd);
     return reply;
   }

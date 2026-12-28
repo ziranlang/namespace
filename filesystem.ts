@@ -12,6 +12,7 @@ export interface FileEntry {
   gid?: number;
   links?: number;
   accessed?: number;
+  created?: number;
   changed?: number;
   modified: number;
   mode: number;
