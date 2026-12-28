@@ -77,3 +77,45 @@ if (partial.inverse.length !== 1) throw new Error("cancel lost undo");
 stepFileJob(reverseFileJob(partial), 128);
 inspect("/tree/child/.file", 384);
 console.log("recursive permissions passed");
+const groups = filesystem({ action: "groups" });
+const owned = filesystem({ action: "stat", path: "/document" });
+if (
+  !groups.ok ||
+  !groups.groups?.length ||
+  !owned.ok ||
+  !owned.entry ||
+  owned.entry.gid === undefined
+)
+  throw "Missing ownership";
+const original = owned.entry;
+const gid = groups.groups[groups.groups.length - 1].gid;
+for (const invalid of [-1, 4294967295, 1.5]) {
+  if (
+    filesystem({
+      action: "chgrp",
+      path: "/document",
+      gid: invalid,
+      expected: original.revision
+    }).ok
+  )
+    throw "Invalid group accepted";
+}
+const change = {
+  action: "chgrp" as const,
+  path: "/document",
+  gid,
+  expected: original.revision
+};
+if (filesystem({ ...change, expected: original.id }).ok)
+  throw "Expected a full revision";
+const changed = stepFileJob(startFileJob([change]), 16);
+const after = filesystem({ action: "stat", path: "/document" });
+if (!after.ok || after.entry?.gid !== gid || changed.inverse.length !== 1)
+  throw JSON.stringify(changed.results);
+if (stepFileJob(startFileJob([change]), 16).status !== "failed")
+  throw "Stale group accepted";
+const restored = stepFileJob(reverseFileJob(changed), 16);
+const result = filesystem({ action: "stat", path: "/document" });
+if (restored.status !== "done" || !result.ok || result.entry?.gid !== original.gid)
+  throw "Group undo failed";
+console.log("Group change and undo passed", original.owner, original.group, gid);

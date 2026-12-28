@@ -28,7 +28,19 @@ enum {
   REQUEST_LIMIT = (TEXT_LIMIT + PATH_LIMIT) * 6 + 128
 };
 
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+typedef struct {
+  unsigned id;
+  char name[128];
+} LocalIdentity;
+#endif
+
 struct ZxNamespace {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+  LocalIdentity users[256], groups[256];
+  unsigned user_count, group_count;
+  int identities_read;
+#endif
 #ifdef __EMSCRIPTEN__
   ZxRuntime codec;
 #endif

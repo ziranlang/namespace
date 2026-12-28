@@ -8,6 +8,8 @@ export interface FileEntry {
   id: string;
   revision: string;
   size: number;
+  owner?: string;
+  group?: string;
   uid?: number;
   gid?: number;
   links?: number;
@@ -19,6 +21,8 @@ export interface FileEntry {
 }
 
 export type FileRequest =
+  | { action: "groups" }
+  | { action: "chgrp"; path: string; gid: number; expected: string }
   | { action: "chmod"; path: string; mode: number; expected: string }
   | { action: "trashPath" | "capabilities" }
   | {
@@ -57,6 +61,7 @@ export type FileResult =
   | { ok: false; error: string; message: string }
   | {
       ok: true;
+      groups?: { gid: number; name?: string }[];
       entry?: FileEntry;
       path?: string;
       text?: string;

@@ -22,6 +22,7 @@ zx_value filesystem_request(zx_value request) {
   copy_field(wire, request, "target");
   copy_field(wire, request, "limit");
   copy_field(wire, request, "bytes");
+  copy_field(wire, request, "gid");
   copy_field(wire, request, "mode");
   copy_field(wire, request, "modified");
   zxv_set(wire, zxv_string("op"), zxv_string("fs"));

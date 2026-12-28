@@ -15,6 +15,7 @@ export type FileTask = {
     | "link"
     | "create"
     | "mkdir"
+    | "chgrp"
     | "chmod"
     | "trash"
     | "restore"
@@ -29,6 +30,7 @@ export type FileTask = {
   emptyOnly?: boolean;
   /** For chmod, specify the target mode and expected revision. */
   mode?: number;
+  gid?: number;
   /** Supplying a file mode opts into postorder traversal of a directory. */
   fileMode?: number;
 };

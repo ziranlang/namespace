@@ -60,7 +60,8 @@ static void record_result(zx_value job, zx_value reply) {
     put_field(result, "destination", dest);
     zx_value action = get_field(task, "action");
     if (!string_is(action, "delete") && !string_is(action, "purge") &&
-        !string_is(action, "chmod") && !zxv_truth(get_field(reply, "retained"))) {
+        !string_is(action, "chmod") && !string_is(action, "chgrp") &&
+        !zxv_truth(get_field(reply, "retained"))) {
       zx_value stat = filesystem_request(path_request("stat", dest));
       if (succeeded(stat)) {
         zx_value inverse =
@@ -220,8 +221,10 @@ static void change_mode(zx_value job, zx_value frame) {
   zx_value task = get_field(frame, "task"), entry = get_field(frame, "entry");
   zx_value result = filesystem_request(task);
   if (succeeded(result)) {
-    zx_value undo = path_request("chmod", get_field(task, "path"));
-    put_field(undo, "mode", get_field(entry, "mode"));
+    int group = string_is(get_field(task, "action"), "chgrp");
+    const char *field = group ? "gid" : "mode";
+    zx_value undo = path_request(group ? "chgrp" : "chmod", get_field(task, "path"));
+    put_field(undo, field, get_field(entry, field));
     put_field(undo, "expected", get_field(get_field(result, "entry"), "revision"));
     append_value(get_field(job, "inverse"), undo);
   }
@@ -367,16 +370,17 @@ static void begin_frame(zx_value job, zx_value frame) {
     complete_frame(job, frame, filesystem_request(task));
     return;
   }
-  if (string_is(action, "chmod")) {
+  if (string_is(action, "chmod") || string_is(action, "chgrp")) {
     zx_value stat = task_request(task, "stat");
     if (!succeeded(stat)) {
       record_result(job, stat);
       return;
     }
     zx_value entry = get_field(stat, "entry"), files = get_field(task, "fileMode");
-    int recursive = !zxv_equal(files, zxv_undefined());
+    int group = string_is(action, "chgrp");
+    int recursive = !group && !zxv_equal(files, zxv_undefined());
     if (!zxv_equal(get_field(entry, "revision"), get_field(task, "expected")) ||
-        !valid_mode(get_field(task, "mode")) ||
+        (!group && !valid_mode(get_field(task, "mode"))) ||
         (recursive &&
          (!valid_mode(files) || !string_is(get_field(entry, "kind"), "directory")))) {
       record_result(job, file_error("invalid-request",

@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <time.h>
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#include <grp.h>
+#include <pwd.h>
 #include <sys/inotify.h>
 #include <sys/sysmacros.h>
 #include <sys/syscall.h>
@@ -166,8 +168,88 @@ static int fs_entry_stat(int fd, const char *name, struct stat *st, int64_t *cre
   return *name ? fstatat(fd, name, st, AT_SYMLINK_NOFOLLOW) : fstat(fd, st);
 }
 
-static ZxValue fs_entry(ZxRuntime *r, const char *name, const struct stat *st,
-                        int64_t created) {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+/* Keep directory reads independent of remote name services. Only return names for
+ * IDs on visible objects or in the current process's own group list. */
+static void fs_read_identities(ZxNamespace *space) {
+  if (space->identities_read) {
+    return;
+  }
+  space->identities_read = 1;
+  FILE *stream = fopen("/etc/passwd", "re");
+  if (stream) {
+    struct passwd *account;
+    while (space->user_count < 256 && (account = fgetpwent(stream))) {
+      LocalIdentity *item = &space->users[space->user_count];
+      if (strlen(account->pw_name) < sizeof(item->name)) {
+        item->id = account->pw_uid;
+        strcpy(item->name, account->pw_name);
+        space->user_count++;
+      }
+    }
+    fclose(stream);
+  }
+  stream = fopen("/etc/group", "re");
+  if (stream) {
+    struct group *group;
+    while (space->group_count < 256 && (group = fgetgrent(stream))) {
+      LocalIdentity *item = &space->groups[space->group_count];
+      if (strlen(group->gr_name) < sizeof(item->name)) {
+        item->id = group->gr_gid;
+        strcpy(item->name, group->gr_name);
+        space->group_count++;
+      }
+    }
+    fclose(stream);
+  }
+}
+
+static void fs_name(ZxRuntime *r, ZxValue entry, const char *key, unsigned id,
+                    const LocalIdentity *items, unsigned count) {
+  for (unsigned i = 0; i < count; i++) {
+    if (items[i].id == id) {
+      fs_set(r, entry, key, fs_display(r, items[i].name));
+      return;
+    }
+  }
+}
+
+static ZxValue fs_groups(ZxRuntime *r, ZxNamespace *space) {
+  int count = getgroups(0, NULL);
+  if (count < 0) {
+    return system_error(r, errno);
+  }
+  gid_t *ids = calloc((size_t)count + 1, sizeof(gid_t));
+  if (!ids) {
+    return system_error(r, ENOMEM);
+  }
+  if (count) {
+    count = getgroups(count, ids + 1);
+  }
+  if (count < 0) {
+    int issue = errno;
+    free(ids);
+    return system_error(r, issue);
+  }
+  ids[0] = getegid();
+  fs_read_identities(space);
+  ZxValue list = zx_array(r, NULL, 0);
+  for (int i = 0; i <= count; i++) {
+    if (i && ids[i] == ids[0]) {
+      continue;
+    }
+    ZxValue group = zx_object(r, NULL, NULL, 0);
+    fs_set(r, group, "gid", zx_number(ids[i]));
+    fs_name(r, group, "name", ids[i], space->groups, space->group_count);
+    zx_array_push(r, list, group);
+  }
+  free(ids);
+  return outcome(r, "groups", list);
+}
+#endif
+
+static ZxValue fs_entry(ZxRuntime *r, ZxNamespace *space, const char *name,
+                        const struct stat *st, int64_t created) {
   ZxValue entry = zx_object(r, NULL, NULL, 0);
   char id[64];
   fs_identity(st, id);
@@ -182,6 +264,13 @@ static ZxValue fs_entry(ZxRuntime *r, const char *name, const struct stat *st,
                                            : "other"));
   fs_set(r, entry, "link", zx_boolean(S_ISLNK(st->st_mode)));
   fs_set(r, entry, "size", zx_number(S_ISREG(st->st_mode) ? (double)st->st_size : 0));
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+  fs_read_identities(space);
+  fs_name(r, entry, "owner", st->st_uid, space->users, space->user_count);
+  fs_name(r, entry, "group", st->st_gid, space->groups, space->group_count);
+#else
+  (void)space;
+#endif
   fs_set(r, entry, "uid", zx_number((double)st->st_uid));
   fs_set(r, entry, "gid", zx_number((double)st->st_gid));
   fs_set(r, entry, "links", zx_number((double)st->st_nlink));
@@ -230,7 +319,7 @@ static ZxValue fs_page(ZxRuntime *r, ZxNamespace *space, FsResource *it) {
     if (staging) {
       continue;
     }
-    ZxValue entry = fs_entry(r, dent->d_name, &st, created);
+    ZxValue entry = fs_entry(r, space, dent->d_name, &st, created);
     zx_array_push(r, entries, entry);
     count++;
   }
@@ -696,8 +785,8 @@ static ZxValue fs_link_target(ZxRuntime *r, ZxNamespace *space, const char *path
   ZxValue reply = fs_reply(r);
   fs_set(r, reply, "path", fs_display(r, resolved));
   fs_set(r, reply, "entry",
-         fs_entry(r, !strcmp(resolved, "/") ? "/" : strrchr(resolved, '/') + 1, &st,
-                  created));
+         fs_entry(r, space, !strcmp(resolved, "/") ? "/" : strrchr(resolved, '/') + 1,
+                  &st, created));
   return namespace_wire(r, reply);
 }
 
@@ -756,15 +845,24 @@ static ZxValue fs_at(ZxRuntime *r, ZxNamespace *space, ZxValue req, const char *
     close(target);
     return error ? system_error(r, error) : outcome(r, NULL, zx_void());
   }
-  if (!strcmp(action, "chmod")) {
-    ZxValue mode = field(r, req, "mode");
-    if (mode.type != ZX_NUMBER || !(mode.number >= 0 && mode.number <= 0777) ||
-        mode.number != (int)mode.number ||
+  int group = !strcmp(action, "chgrp");
+  if (!strcmp(action, "chmod") || group) {
+    ZxValue mode = field(r, req, group ? "gid" : "mode");
+    if (mode.type != ZX_NUMBER ||
+        !(mode.number >= 0 && mode.number <= (group ? UINT32_MAX - 1 : 0777)) ||
+        mode.number != (uint32_t)mode.number ||
         field(r, req, "expected").type != ZX_STRING) {
       return system_error(r, EINVAL);
     }
     if (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode)) {
       return system_error(r, ENOTSUP);
+    }
+    if (group) {
+      char revision[128];
+      fs_revision(&st, revision);
+      if (field(r, req, "expected").heap->length != strlen(revision)) {
+        return system_error(r, ESTALE);
+      }
     }
     // Recheck the opened object. Never change a link target or special bits.
     int target = S_ISDIR(st.st_mode)
@@ -779,12 +877,20 @@ static ZxValue fs_at(ZxRuntime *r, ZxNamespace *space, ZxValue req, const char *
       error = ESTALE;
     } else if (st.st_mode & 07000) {
       error = ENOTSUP;
+    } else if (group) {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+      if (fchown(target, (uid_t)-1, (gid_t)mode.number) || fstat(target, &st)) {
+        error = errno;
+      }
+#else
+      error = ENOTSUP;
+#endif
     } else if (fchmod(target, (mode_t)mode.number) || fstat(target, &st)) {
       error = errno;
     }
     close(target);
     return error ? system_error(r, error)
-                 : outcome(r, "entry", fs_entry(r, name, &st, created));
+                 : outcome(r, "entry", fs_entry(r, space, name, &st, created));
   }
   if (!strcmp(action, "directoryMetadata")) {
     ZxValue mode = field(r, req, "mode"), modified = field(r, req, "modified");
@@ -829,7 +935,7 @@ static ZxValue fs_at(ZxRuntime *r, ZxNamespace *space, ZxValue req, const char *
   }
   if (!strcmp(action, "stat") || !strcmp(action, "mkdir") ||
       !strcmp(action, "create")) {
-    return outcome(r, "entry", fs_entry(r, name, &st, created));
+    return outcome(r, "entry", fs_entry(r, space, name, &st, created));
   }
   if (!strcmp(action, "unlink")) {
     if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode) && !S_ISLNK(st.st_mode)) {
@@ -922,6 +1028,11 @@ static ZxValue fs_request(ZxRuntime *r, ZxNamespace *space, ZxValue req) {
     memcpy(action, key, length);
   }
   free(key);
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+  if (!strcmp(action, "groups")) {
+    return fs_groups(r, space);
+  }
+#endif
   if (!strcmp(action, "trashPath")) {
     return fs_trash(r, space, action, NULL, -1, NULL);
   }
@@ -979,7 +1090,7 @@ static ZxValue fs_request(ZxRuntime *r, ZxNamespace *space, ZxValue req) {
     ZxValue reply = !strcmp(action, "watch") ? fs_watch(r, space, fd)
                     : fs_entry_stat(fd, "", &st, &created)
                         ? system_error(r, errno)
-                        : outcome(r, "entry", fs_entry(r, "/", &st, created));
+                        : outcome(r, "entry", fs_entry(r, space, "/", &st, created));
     close(fd);
     return reply;
   }
