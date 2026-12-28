@@ -114,3 +114,9 @@ filesystem. `trashPath` gives the files directory. `trashInfo` resolves the
 original path. Restore refuses to replace another entry. Purge removes the
 matching metadata after removing the item. Browser mounts support the paged
 model and byte streams. Watches and Trash report unsupported there.
+
+### Changing permissions
+
+`filesystem({ action: "chmod", path, mode, expected: entry.revision })` sets the nine ordinary access bits on a readable file or directory. Pass an integer from 0 through 511. The reply includes the updated entry. Obtain the revision from a fresh listing or `stat`. The provider rejects links, special files and entries with special mode bits. This changes only the selected object. A mode that removes read access can prevent reopening it through the provider.
+
+Explorer and other document managers share this request. The existing BSD-3-Clause namespace provider (baseline `328caa7`) already supplies rooted descriptor traversal, identity checks and POSIX `fchmod` for copy metadata. This reuses those facilities without copying third-party code or resetting modification times. The same provider is compiled for Emscripten. Run `tests/permissions.ts` with an empty private namespace.

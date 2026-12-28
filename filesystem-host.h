@@ -563,6 +563,35 @@ static ZxValue fs_at(ZxRuntime *r, ZxNamespace *space, ZxValue req, const char *
     close(target);
     return error ? system_error(r, error) : outcome(r, NULL, zx_void());
   }
+  if (!strcmp(action, "chmod")) {
+    ZxValue mode = field(r, req, "mode");
+    if (mode.type != ZX_NUMBER || !(mode.number >= 0 && mode.number <= 0777) ||
+        mode.number != (int)mode.number ||
+        field(r, req, "expected").type != ZX_STRING) {
+      return system_error(r, EINVAL);
+    }
+    if (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode)) {
+      return system_error(r, ENOTSUP);
+    }
+    // Recheck the opened object. Never change a link target or special bits.
+    int target = S_ISDIR(st.st_mode)
+                     ? openat(fd, name, O_DIRECTORY | O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+                     : regular(fd, name, O_RDONLY);
+    if (target < 0) {
+      return system_error(r, errno);
+    }
+    if (fstat(target, &st)) {
+      error = errno;
+    } else if (!fs_matches(r, req, &st)) {
+      error = ESTALE;
+    } else if (st.st_mode & 07000) {
+      error = ENOTSUP;
+    } else if (fchmod(target, (mode_t)mode.number) || fstat(target, &st)) {
+      error = errno;
+    }
+    close(target);
+    return error ? system_error(r, error) : outcome(r, "entry", fs_entry(r, name, &st));
+  }
   if (!strcmp(action, "directoryMetadata")) {
     ZxValue mode = field(r, req, "mode"), modified = field(r, req, "modified");
     if (mode.type != ZX_NUMBER || !(mode.number >= 0 && mode.number <= 0777) ||

@@ -13,6 +13,7 @@ export interface FileEntry {
 }
 
 export type FileRequest =
+  | { action: "chmod"; path: string; mode: number; expected: string }
   | { action: "trashPath" | "capabilities" }
   | {
       action:
