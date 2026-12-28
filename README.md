@@ -22,6 +22,18 @@ appear as `other` in a listing and cannot be followed. The configured root
 and its mount and hard-link contents remain under the embedding user's
 control. See [the source review](audit/README.md) for the threat boundary.
 
+## C programs
+
+`file.h` reads, writes, inspects and lists files in the same root. Run
+`tests/file.c` with `ZX_NAMESPACE_ROOT` set to an empty directory to check it.
+
+```c
+#include "ziran/namespace/file.h"
+
+size_t size;
+unsigned char *bytes = ziran_file_read("/data/map.dat", &size);
+```
+
 ## Browser filesystem
 
 The browser runs the same C filesystem provider on Emscripten. Its default
