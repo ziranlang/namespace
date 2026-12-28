@@ -104,6 +104,9 @@ identifies the underlying device and inode. Hard links can share this ID.
 `revision` additionally includes change time and size. An `expected` revision
 rejects an intervening change. Directory traversal never follows symlinks.
 Copying a symlink copies its target text.
+The explicit `linkTarget` request returns a resolved virtual `path` and `entry`.
+Absolute links start at the namespace root. Resolution rejects paths above the
+root and chains longer than 40 links. It leaves mutation and traversal unchanged.
 
 Linux supports inotify and Trash. With the system root, the provider uses
 `$XDG_DATA_HOME/Trash` (by default `~/.local/share/Trash`) with

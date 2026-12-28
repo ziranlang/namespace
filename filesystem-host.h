@@ -538,6 +538,117 @@ static ZxValue fs_handle(ZxRuntime *r, ZxNamespace *space, ZxValue req,
 
 #include "trash-host.h"
 
+/* Resolve only on explicit request. Expand text inside the virtual root,
+ * never give the host kernel a link to follow. In particular, interpret ..
+ * after expanding the preceding component, not before. */
+static ZxValue fs_link_target(ZxRuntime *r, ZxNamespace *space, const char *path,
+                              int fd, const char *name) {
+  char resolved[PATH_LIMIT], pending[PATH_LIMIT], target[PATH_LIMIT];
+  size_t used = (size_t)(name - path) - 1;
+  memcpy(resolved, path, used);
+  resolved[used] = 0;
+  ssize_t n = readlinkat(fd, name, pending, sizeof pending);
+  if (n < 0) {
+    return system_error(r, errno);
+  }
+  if ((size_t)n >= sizeof pending) {
+    return system_error(r, ENAMETOOLONG);
+  }
+  pending[n] = 0;
+  int links = 1;
+  if (pending[0] == '/') {
+    used = 0;
+  }
+  struct stat st;
+  for (;;) {
+    const char *part = pending;
+    while (*part == '/') {
+      part++;
+    }
+    if (!*part) {
+      if (!used) {
+        strcpy(resolved, "/");
+      } else {
+        resolved[used] = 0;
+      }
+      int folder = directory(space, resolved);
+      if (folder < 0) {
+        return system_error(r, errno);
+      }
+      int error = fstat(folder, &st) ? errno : 0;
+      close(folder);
+      if (error) {
+        return system_error(r, error);
+      }
+      break;
+    }
+    size_t length = strcspn(part, "/");
+    const char *tail = part + length;
+    if ((length == 1 && *part == '.') || (length == 2 && !memcmp(part, "..", 2))) {
+      if (length == 2) {
+        if (!used) {
+          return system_error(r, EPERM);
+        }
+        while (used && resolved[--used] != '/') {
+        }
+      }
+      memmove(pending, tail, strlen(tail) + 1);
+      continue;
+    }
+    if (used + 1 + length >= sizeof resolved) {
+      return system_error(r, ENAMETOOLONG);
+    }
+    resolved[used] = '/';
+    memcpy(resolved + used + 1, part, length);
+    resolved[used + 1 + length] = 0;
+    const char *leaf;
+    int dir = parent(space, resolved, &leaf);
+    if (dir < 0) {
+      return system_error(r, errno);
+    }
+    int error = 0;
+    if (fstatat(dir, leaf, &st, AT_SYMLINK_NOFOLLOW)) {
+      error = errno;
+    } else if (S_ISLNK(st.st_mode)) {
+      if (++links > 40) {
+        error = ELOOP;
+      } else {
+        n = readlinkat(dir, leaf, target, sizeof target);
+        if (n < 0) {
+          error = errno;
+        } else if ((size_t)n + strlen(tail) >= sizeof pending) {
+          error = ENAMETOOLONG;
+        } else {
+          memmove(pending + n, tail, strlen(tail) + 1);
+          memcpy(pending, target, n);
+          if (target[0] == '/') {
+            used = 0;
+          }
+        }
+      }
+    } else if (*tail && !S_ISDIR(st.st_mode)) {
+      error = ENOTDIR;
+    }
+    close(dir);
+    if (error) {
+      return system_error(r, error);
+    }
+    if (S_ISLNK(st.st_mode)) {
+      continue;
+    }
+    if (!*tail) {
+      break;
+    }
+    used += 1 + length;
+    memmove(pending, tail, strlen(tail) + 1);
+  }
+  ZxValue reply = fs_reply(r);
+  fs_set(r, reply, "path", fs_display(r, resolved));
+  fs_set(r, reply, "entry",
+         fs_entry(r, !strcmp(resolved, "/") ? "/" : strrchr(resolved, '/') + 1, &st));
+  return namespace_wire(r, reply);
+}
+
 static ZxValue fs_at(ZxRuntime *r, ZxNamespace *space, ZxValue req, const char *action,
                      char *path, int fd, const char *name) {
   if (!strcmp(action, "forget")) {
@@ -564,6 +675,9 @@ static ZxValue fs_at(ZxRuntime *r, ZxNamespace *space, ZxValue req, const char *
   }
   if (!fs_matches(r, req, &st)) {
     return system_error(r, ESTALE);
+  }
+  if (!strcmp(action, "linkTarget")) {
+    return fs_link_target(r, space, path, fd, name);
   }
   if (!strcmp(action, "checkDestination")) {
     char to[PATH_LIMIT];
