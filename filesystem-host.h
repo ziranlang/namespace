@@ -147,6 +147,11 @@ static ZxValue fs_entry(ZxRuntime *r, const char *name, const struct stat *st) {
                                            : "other"));
   fs_set(r, entry, "link", zx_boolean(S_ISLNK(st->st_mode)));
   fs_set(r, entry, "size", zx_number(S_ISREG(st->st_mode) ? (double)st->st_size : 0));
+  fs_set(r, entry, "uid", zx_number((double)st->st_uid));
+  fs_set(r, entry, "gid", zx_number((double)st->st_gid));
+  fs_set(r, entry, "links", zx_number((double)st->st_nlink));
+  fs_set(r, entry, "accessed", zx_number((double)st->st_atime));
+  fs_set(r, entry, "changed", zx_number((double)st->st_ctime));
   fs_set(r, entry, "modified", zx_number((double)st->st_mtime));
   fs_set(r, entry, "mode", zx_number(st->st_mode & 0777));
   return entry;

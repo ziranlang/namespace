@@ -15,6 +15,7 @@ export type FileTask = {
     | "link"
     | "create"
     | "mkdir"
+    | "chmod"
     | "trash"
     | "restore"
     | "delete"
@@ -26,6 +27,10 @@ export type FileTask = {
   replace?: string;
   /** Trash a merged directory only if empty. Supply its stable ID as expected. */
   emptyOnly?: boolean;
+  /** For chmod, specify the target mode and expected revision. */
+  mode?: number;
+  /** Supplying a file mode opts into postorder traversal of a directory. */
+  fileMode?: number;
 };
 export type FileOutcome = {
   path: string;

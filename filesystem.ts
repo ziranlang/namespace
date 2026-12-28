@@ -8,6 +8,11 @@ export interface FileEntry {
   id: string;
   revision: string;
   size: number;
+  uid?: number;
+  gid?: number;
+  links?: number;
+  accessed?: number;
+  changed?: number;
   modified: number;
   mode: number;
 }

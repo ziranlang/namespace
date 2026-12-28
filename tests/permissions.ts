@@ -29,3 +29,51 @@ function check(path: string, folder: boolean): void {
 check("/document", false);
 check("/folder", true);
 console.log("permissions passed");
+
+import {
+  startFileJob,
+  stepFileJob,
+  reverseFileJob,
+  cancelFileJob
+} from "ziran/namespace/operations";
+function inspect(path: string, mode: number) {
+  const result = filesystem({ action: "stat", path });
+  if (
+    !result.ok ||
+    !result.entry ||
+    result.entry.mode !== mode ||
+    typeof result.entry.uid !== "number" ||
+    typeof result.entry.gid !== "number" ||
+    !result.entry.links
+  )
+    throw new Error("Bad metadata: " + path);
+  return result.entry.revision;
+}
+const tree = "/tree";
+const task = {
+  action: "chmod" as const,
+  path: tree,
+  expected: inspect(tree, 448),
+  mode: 488,
+  fileMode: 416
+};
+const done = stepFileJob(startFileJob([task]), 128);
+if (done.committed !== 3 || done.inverse.length !== 3)
+  throw new Error(JSON.stringify(done.results));
+inspect(tree, 488);
+inspect("/tree/child", 488);
+inspect("/tree/child/.file", 416);
+inspect("/outside", 384);
+const undo = stepFileJob(reverseFileJob(done), 128);
+if (undo.status !== "done") throw new Error("undo failed");
+inspect(tree, 448);
+inspect("/tree/child/.file", 384);
+if (stepFileJob(startFileJob([task]), 128).status !== "failed")
+  throw new Error("stale chmod accepted");
+const partial = startFileJob([{ ...task, expected: inspect(tree, 448) }]);
+for (let i = 0; i < 30 && !partial.committed; i++) stepFileJob(partial, 1);
+cancelFileJob(partial);
+if (partial.inverse.length !== 1) throw new Error("cancel lost undo");
+stepFileJob(reverseFileJob(partial), 128);
+inspect("/tree/child/.file", 384);
+console.log("recursive permissions passed");

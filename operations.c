@@ -60,7 +60,7 @@ static void record_result(zx_value job, zx_value reply) {
     put_field(result, "destination", dest);
     zx_value action = get_field(task, "action");
     if (!string_is(action, "delete") && !string_is(action, "purge") &&
-        !zxv_truth(get_field(reply, "retained"))) {
+        !string_is(action, "chmod") && !zxv_truth(get_field(reply, "retained"))) {
       zx_value stat = filesystem_request(path_request("stat", dest));
       if (succeeded(stat)) {
         zx_value inverse =
@@ -214,6 +214,25 @@ static zx_value child_path(zx_value folder, zx_value name) {
   return zxv_concat(zxv_concat(folder, zxv_string("/")), name);
 }
 
+/* Apply directories last, so removing search permission cannot strand children.
+ * Each committed change owns a separate inverse even on cancellation. */
+static void change_mode(zx_value job, zx_value frame) {
+  zx_value task = get_field(frame, "task"), entry = get_field(frame, "entry");
+  zx_value result = filesystem_request(task);
+  if (succeeded(result)) {
+    zx_value undo = path_request("chmod", get_field(task, "path"));
+    put_field(undo, "mode", get_field(entry, "mode"));
+    put_field(undo, "expected", get_field(get_field(result, "entry"), "revision"));
+    append_value(get_field(job, "inverse"), undo);
+  }
+  complete_frame(job, frame, result);
+}
+
+static int valid_mode(zx_value mode) {
+  double number = zxv_as_number(mode);
+  return number >= 0 && number <= 0777 && zxv_equal(mode, zxv_number((int)number));
+}
+
 static void next_child(zx_value job, zx_value frame) {
   zx_value entries = get_field(frame, "entries");
   zx_value index = get_field(frame, "index");
@@ -225,6 +244,18 @@ static void next_child(zx_value job, zx_value frame) {
     zx_value child = path_request("copy", child_path(get_field(task, "path"), name));
     put_field(child, "action", get_field(task, "action"));
     put_field(child, "expected", get_field(entry, "revision"));
+    if (string_is(get_field(task, "action"), "chmod")) {
+      zx_value kind = get_field(entry, "kind");
+      if (zxv_truth(get_field(entry, "link")) ||
+          (!string_is(kind, "directory") && !string_is(kind, "file"))) {
+        return;
+      }
+      put_field(child, "mode",
+                get_field(task, string_is(kind, "directory") ? "mode" : "fileMode"));
+      if (string_is(kind, "directory")) {
+        put_field(child, "fileMode", get_field(task, "fileMode"));
+      }
+    }
     zx_value dest = get_field(task, "destination");
     if (zxv_truth(dest)) {
       put_field(child, "destination", child_path(dest, name));
@@ -236,6 +267,10 @@ static void next_child(zx_value job, zx_value frame) {
   if (zxv_truth(cursor)) {
     put_field(frame, "cursor", zxv_number(0));
     accept_page(job, frame, filesystem_request(handle_request("next", cursor)));
+    return;
+  }
+  if (string_is(get_field(task, "action"), "chmod")) {
+    change_mode(job, frame);
     return;
   }
   zx_value result = zxv_object();
@@ -330,6 +365,30 @@ static void begin_frame(zx_value job, zx_value frame) {
       string_is(action, "rename") || string_is(action, "trash") ||
       string_is(action, "restore") || string_is(action, "link")) {
     complete_frame(job, frame, filesystem_request(task));
+    return;
+  }
+  if (string_is(action, "chmod")) {
+    zx_value stat = task_request(task, "stat");
+    if (!succeeded(stat)) {
+      record_result(job, stat);
+      return;
+    }
+    zx_value entry = get_field(stat, "entry"), files = get_field(task, "fileMode");
+    int recursive = !zxv_equal(files, zxv_undefined());
+    if (!zxv_equal(get_field(entry, "revision"), get_field(task, "expected")) ||
+        !valid_mode(get_field(task, "mode")) ||
+        (recursive &&
+         (!valid_mode(files) || !string_is(get_field(entry, "kind"), "directory")))) {
+      record_result(job, file_error("invalid-request",
+                                    "Expected a revision and valid permission modes"));
+      return;
+    }
+    put_field(frame, "entry", entry);
+    if (recursive) {
+      accept_page(job, frame, task_request(task, "list"));
+    } else {
+      change_mode(job, frame);
+    }
     return;
   }
   int deleting = string_is(action, "delete") || string_is(action, "purge");
