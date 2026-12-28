@@ -60,6 +60,7 @@ export type FileResult =
       path?: string;
       text?: string;
       warning?: string;
+      deleted?: number;
       version?: number;
       watch?: boolean;
       trash?: boolean;

@@ -119,7 +119,8 @@ static int trash_record(int fd, const char *path) {
   return 0;
 }
 
-static int trash_original(FsTrash *trash, const char *info, char *path) {
+static int trash_original(FsTrash *trash, const char *info, char *path,
+                          time_t *deleted) {
   int fd = regular(trash->info, info, O_RDONLY);
   if (fd < 0) {
     return errno;
@@ -131,6 +132,22 @@ static int trash_original(FsTrash *trash, const char *info, char *path) {
     return errno;
   }
   data[n] = 0;
+  // Missing or malformed optional timestamps must not prevent restoration.
+  const char *date = strstr(data, "\nDeletionDate=");
+  if (date) {
+    date += sizeof "\nDeletionDate=" - 1;
+    struct tm local = {.tm_isdst = -1};
+    const char *end = strptime(date, "%Y-%m-%dT%H:%M:%S", &local);
+    if (end && end - date == 19 && (!*end || *end == '\n' || *end == '\r')) {
+      time_t stamp = mktime(&local);
+      char check[32];
+      if (stamp != (time_t)-1 &&
+          strftime(check, sizeof check, "%Y-%m-%dT%H:%M:%S", &local) == 19 &&
+          !memcmp(date, check, 19)) {
+        *deleted = stamp;
+      }
+    }
+  }
   char *rest = data;
   if (strcmp(strsep(&rest, "\n"), "[Trash Info]")) {
     return EINVAL;
@@ -252,7 +269,8 @@ static ZxValue trash_action(ZxRuntime *r, ZxNamespace *space, FsTrash *trash,
     }
     return outcome(r, NULL, zx_void());
   }
-  int error = trash_original(trash, info, original);
+  time_t deleted = (time_t)-1;
+  int error = trash_original(trash, info, original, &deleted);
   if (error) {
     return failure(r, "trash-info", "Missing or invalid original location");
   }
@@ -277,7 +295,12 @@ static ZxValue trash_action(ZxRuntime *r, ZxNamespace *space, FsTrash *trash,
       return namespace_wire(r, reply);
     }
   }
-  return outcome(r, "path", fs_display(r, original));
+  ZxValue reply = fs_reply(r);
+  fs_set(r, reply, "path", fs_display(r, original));
+  if (deleted != (time_t)-1) {
+    fs_set(r, reply, "deleted", zx_number((double)deleted));
+  }
+  return namespace_wire(r, reply);
 }
 #endif
 
