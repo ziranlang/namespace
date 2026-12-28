@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <zx.h>
@@ -16,6 +17,7 @@ typedef enum {
 } ZiranFileKind;
 
 #define ZIRAN_FILE_CHUNK 65536
+#define ZIRAN_FILE_RAW 1048576
 
 static inline zx_value ziran_file_request(zx_value args) {
   return zx_call(zx_import("ziran/namespace/filesystem", "filesystem"), args);
@@ -64,28 +66,28 @@ static inline unsigned char *ziran_file_read(const char *path, size_t *length) {
     free(data);
     return NULL;
   }
-  zx_value handle = zx_get(reply, "handle");
+  zx_value handle = zx_get(reply, "handle"), service = zxv_service("namespace");
+  char request[128];
+  snprintf(request, sizeof(request),
+           "{\"op\":\"fs\",\"version\":1,\"action\":\"readRaw\",\"handle\":%d,"
+           "\"limit\":%d}",
+           (int)zx_number(handle), ZIRAN_FILE_RAW);
+  zx_value wire = zxv_string(request);
   int ok = 1;
+  /* Bytes arrive as one string and are copied in bulk. */
   for (;;) {
-    reply = ziran_file_request(
-        zx_props("action", "read", "handle", handle, "limit", ZIRAN_FILE_CHUNK));
-    ok = ziran_file_ok(reply);
-    if (!ok) {
+    reply = zx_call(service, wire);
+    size_t count = zxv_is_string(reply) ? (size_t)zxv_length(reply) : 0;
+    char *block = count ? zxv_utf8(reply) : NULL;
+    ok = block && block[0] == 'b' && count - 1 <= size - at;
+    if (ok && count > 1) {
+      memcpy(data + at, block + 1, count - 1);
+      at += count - 1;
+    }
+    free(block);
+    if (!ok || count == 1) {
       break;
     }
-    zx_value bytes = zx_get(reply, "bytes");
-    size_t count = (size_t)zxv_length(bytes);
-    if (!count) {
-      break;
-    }
-    ok = count <= size - at;
-    if (!ok) {
-      break;
-    }
-    for (size_t i = 0; i < count; i++) {
-      data[at + i] = (unsigned char)zx_number(zx_get(bytes, i));
-    }
-    at += count;
   }
   ziran_file_request(zx_props("action", "close", "handle", handle));
   /* A size change while reading leaves an incomplete copy. */

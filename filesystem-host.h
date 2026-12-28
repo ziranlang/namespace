@@ -7,7 +7,7 @@
 #include <sys/syscall.h>
 #endif
 
-enum { FS_PAGE = 128, FS_CHUNK = 65536 };
+enum { FS_PAGE = 128, FS_CHUNK = 65536, FS_RAW = 1048576 };
 
 typedef enum { FS_LIST, FS_WATCH, FS_READ, FS_WRITE } FsKind;
 
@@ -444,6 +444,32 @@ static ZxValue fs_handle(ZxRuntime *r, ZxNamespace *space, ZxValue req,
       return system_error(r, EINVAL);
     }
     return fs_finish(r, space, it, reader);
+  }
+  /* A raw read answers with one byte string, a marker and then the bytes.
+   * Every other reply is JSON text and starts with a brace. */
+  if (it->kind == FS_READ && !strcmp(action, "readRaw")) {
+    ZxValue limit = field(r, req, "limit");
+    if (limit.type != ZX_NUMBER || !(limit.number >= 1 && limit.number <= FS_RAW) ||
+        limit.number != (unsigned)limit.number) {
+      return system_error(r, EINVAL);
+    }
+    char *raw = malloc((size_t)limit.number + 1);
+    if (!raw) {
+      return system_error(r, ENOMEM);
+    }
+    ssize_t n;
+    do {
+      n = read(it->fd, raw + 1, (size_t)limit.number);
+    } while (n < 0 && errno == EINTR);
+    if (n < 0) {
+      int error = errno;
+      free(raw);
+      return system_error(r, error);
+    }
+    raw[0] = 'b';
+    ZxValue bytes = zx_byte_string(r, raw, (size_t)n + 1);
+    free(raw);
+    return bytes;
   }
   /* Keep the chunk off the Wasm interpreter stack. The synchronous request
    * owns this buffer until control returns to the caller. */
