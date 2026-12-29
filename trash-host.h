@@ -199,10 +199,14 @@ static int trash_original(FsTrash *trash, const char *info, char *path,
   return EINVAL;
 }
 
+static int inside_trash(const FsTrash *trash, const char *path) {
+  size_t base = strlen(trash->base);
+  return !strncmp(path, trash->base, base) && (!path[base] || path[base] == '/');
+}
+
 static ZxValue trash_move(ZxRuntime *r, ZxNamespace *space, FsTrash *trash,
                           const char *path, int fd, const char *name) {
-  size_t base = strlen(trash->base);
-  if (!strncmp(path, trash->base, base) && (!path[base] || path[base] == '/')) {
+  if (inside_trash(trash, path)) {
     return system_error(r, EPERM);
   }
   char key[246], info[256], destination[PATH_LIMIT];
@@ -244,7 +248,7 @@ static ZxValue trash_move(ZxRuntime *r, ZxNamespace *space, FsTrash *trash,
 }
 
 static ZxValue trash_action(ZxRuntime *r, ZxNamespace *space, FsTrash *trash,
-                            const char *action, const char *path, int fd,
+                            ZxValue req, const char *action, const char *path, int fd,
                             const char *name) {
   if (!strcmp(action, "trashPath")) {
     return outcome(r, "path", fs_display(r, trash->path));
@@ -275,6 +279,16 @@ static ZxValue trash_action(ZxRuntime *r, ZxNamespace *space, FsTrash *trash,
     return failure(r, "trash-info", "Missing or invalid original location");
   }
   if (!strcmp(action, "restore")) {
+    ZxValue destination = field(r, req, "destination");
+    if (destination.type != ZX_VOID) {
+      error = fs_path(r, space, destination, original);
+      if (error) {
+        return system_error(r, error);
+      }
+    }
+    if (inside_trash(trash, original)) {
+      return system_error(r, EPERM);
+    }
     const char *dest;
     int target = parent(space, original, &dest);
     if (target < 0) {
@@ -304,20 +318,22 @@ static ZxValue trash_action(ZxRuntime *r, ZxNamespace *space, FsTrash *trash,
 }
 #endif
 
-static ZxValue fs_trash(ZxRuntime *r, ZxNamespace *space, const char *action,
-                        const char *path, int fd, const char *name) {
+static ZxValue fs_trash(ZxRuntime *r, ZxNamespace *space, ZxValue req,
+                        const char *action, const char *path, int fd,
+                        const char *name) {
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
   FsTrash trash;
   int error = trash_open(space, &trash);
   if (error) {
     return system_error(r, error);
   }
-  ZxValue reply = trash_action(r, space, &trash, action, path, fd, name);
+  ZxValue reply = trash_action(r, space, &trash, req, action, path, fd, name);
   close(trash.files);
   close(trash.info);
   return reply;
 #else
   (void)space;
+  (void)req;
   (void)action;
   (void)path;
   (void)fd;

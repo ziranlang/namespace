@@ -117,6 +117,12 @@ The explicit `linkTarget` request returns a resolved virtual `path` and `entry`.
 Absolute links start at the namespace root. Resolution rejects paths above the
 root and chains longer than 40 links. It leaves mutation and traversal unchanged.
 
+On Linux, a `restore` task or filesystem request accepts an optional `destination`.
+The provider checks the original Trash record and uses the existing rooted path
+resolver and no-overwrite rename. The destination must be outside Trash. The
+result and undo history use the actual restored path. Omitting the destination
+restores the recorded location.
+
 Linux supports inotify and Trash. With the system root, the provider uses
 `$XDG_DATA_HOME/Trash` (by default `~/.local/share/Trash`) with
 [Trash metadata](https://specifications.freedesktop.org/trash/latest/).

@@ -23,6 +23,7 @@ export interface FileEntry {
 
 export type FileRequest =
   | { action: "groups" }
+  | { action: "restore"; path: string; expected?: string; destination?: string }
   | { action: "chgrp"; path: string; gid: number; expected: string }
   | { action: "chmod"; path: string; mode: number; expected: string }
   | { action: "trashPath" | "capabilities" }
@@ -40,7 +41,6 @@ export type FileRequest =
         | "unlink"
         | "trash"
         | "trashInfo"
-        | "restore"
         | "forget"
         | "text";
       path: string;

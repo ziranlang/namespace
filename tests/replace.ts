@@ -99,7 +99,9 @@ finish(
   ])
 );
 const folder = filesystem({ action: "stat", path: "/merge" });
-if (!folder.ok || !folder.entry) throw new Error("No merge folder");
+if (!folder.ok || !folder.entry) {
+  throw new Error("No merge folder");
+}
 const prune = {
   action: "trash" as const,
   path: "/merge",
@@ -107,8 +109,9 @@ const prune = {
   emptyOnly: true
 };
 const retained = finish(startFileJob([prune]));
-if (retained.committed || retained.inverse.length)
+if (retained.committed || retained.inverse.length) {
   throw new Error("Nonempty folder lost");
+}
 revision("/merge/.child");
 const merged = finish(
   startFileJob([
@@ -116,12 +119,57 @@ const merged = finish(
     prune
   ])
 );
-if (filesystem({ action: "stat", path: "/merge" }).ok)
+if (filesystem({ action: "stat", path: "/merge" }).ok) {
   throw new Error("Empty folder remains");
+}
 const restored = finish(reverseFileJob(merged));
 revision("/merge/.child");
 finish(reverseFileJob(restored));
 revision("/child");
-if (filesystem({ action: "stat", path: "/merge" }).ok)
+if (filesystem({ action: "stat", path: "/merge" }).ok) {
   throw new Error("Redo retained folder");
+}
 console.log("merge cleanup passed");
+
+const removed = finish(startFileJob([{ action: "trash", path: "/source" }]));
+const trashed = removed.results[0].destination;
+if (!trashed) {
+  throw new Error("Missing Trash location");
+}
+const recover = {
+  action: "restore" as const,
+  path: trashed,
+  expected: revision(trashed)
+};
+for (const destination of ["/original", trashed + ".other", "/missing/file"]) {
+  if (filesystem({ ...recover, destination }).ok) {
+    throw new Error("Invalid restore destination accepted");
+  }
+  const info = filesystem({ action: "trashInfo", path: trashed });
+  if (!info.ok || info.path !== "/source") {
+    throw new Error("Failed restore changed metadata");
+  }
+}
+check("/original", "old");
+const alternate = "/merge/Renamed file";
+if (!filesystem({ action: "mkdir", path: "/merge" }).ok) {
+  throw new Error("Missing test directory");
+}
+if (filesystem({ ...recover, destination: alternate, expected: "stale" }).ok) {
+  throw new Error("Accepted stale restore");
+}
+const recovered = finish(startFileJob([{ ...recover, destination: alternate }]));
+if (
+  recovered.results[0].destination !== alternate ||
+  filesystem({ action: "stat", path: trashed }).ok
+) {
+  throw new Error("Wrong restored location");
+}
+check(alternate, "new");
+const undone = finish(reverseFileJob(recovered));
+if (filesystem({ action: "stat", path: alternate }).ok) {
+  throw new Error("Undo failed");
+}
+finish(reverseFileJob(undone));
+check(alternate, "new");
+console.log("Alternate restore passed");

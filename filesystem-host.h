@@ -911,7 +911,7 @@ static ZxValue fs_link_target(ZxRuntime *r, ZxNamespace *space, const char *path
 static ZxValue fs_at(ZxRuntime *r, ZxNamespace *space, ZxValue req, const char *action,
                      char *path, int fd, const char *name) {
   if (!strcmp(action, "forget")) {
-    return fs_trash(r, space, action, path, fd, name);
+    return fs_trash(r, space, req, action, path, fd, name);
   }
   if (!strcmp(action, "openRead") || !strcmp(action, "openWrite")) {
     return fs_stream(r, space, fd, name, req, !strcmp(action, "openWrite"));
@@ -1040,7 +1040,7 @@ static ZxValue fs_at(ZxRuntime *r, ZxNamespace *space, ZxValue req, const char *
   }
   if (!strcmp(action, "trash") || !strcmp(action, "restore") ||
       !strcmp(action, "trashInfo")) {
-    return fs_trash(r, space, action, path, fd, name);
+    return fs_trash(r, space, req, action, path, fd, name);
   }
   if (!strcmp(action, "text")) {
     int file = regular(fd, name, O_RDONLY);
@@ -1152,7 +1152,7 @@ static ZxValue fs_request(ZxRuntime *r, ZxNamespace *space, ZxValue req) {
   }
 #endif
   if (!strcmp(action, "trashPath")) {
-    return fs_trash(r, space, action, NULL, -1, NULL);
+    return fs_trash(r, space, req, action, NULL, -1, NULL);
   }
   if (!strcmp(action, "capabilities")) {
     ZxValue caps = fs_reply(r);
