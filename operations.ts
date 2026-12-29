@@ -26,6 +26,8 @@ export type FileTask = {
   expected?: string;
   /** Revision of the regular destination file to preserve in Trash before commit. */
   replace?: string;
+  /** Compare regular files with their staged copies before publication. */
+  verify?: boolean;
   /** Trash a merged directory only if empty. Supply its stable ID as expected. */
   emptyOnly?: boolean;
   /** For chmod, specify the target mode and expected revision. */
@@ -46,6 +48,7 @@ export type FileJob = {
   id: number;
   status: "running" | "done" | "cancelled" | "partial" | "failed";
   bytes: number;
+  verifiedBytes: number;
   committed: number;
   completed: number;
   failed: number;

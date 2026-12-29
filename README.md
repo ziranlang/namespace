@@ -92,6 +92,10 @@ if (first && first.kind === "file") {
   describes copy, move, rename, link, create, mkdir, trash, restore, delete or
   purge. `stepFileJob` runs up to 128 steps. `cancelFileJob` closes active
   resources. A cancelled or partial batch reports committed entries per task.
+  Set `verify: true` to compare staged regular files with their sources before
+  publishing any copied bytes. Each comparison step reads up to 32 KiB per file
+  and advances `verifiedBytes`. Filesystem caches may serve reads. Cancellation
+  during comparison discards the staging file and preserves any prior target.
   Completed children stay committed. A move tries rename and streams across
   filesystems only for a cross-device result. Destinations must be unused unless a regular file copy or move specifies the
   exact existing destination revision in `replace`. Replacements stage the

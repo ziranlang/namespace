@@ -21,6 +21,8 @@ typedef struct FsResource {
   int fd, parent;
   DIR *dir;
   struct stat initial;
+  unsigned verifying_source;
+  off_t verified;
   char temporary[80];
   char *name;
 } FsResource;
@@ -405,7 +407,7 @@ static ZxValue fs_stream(ZxRuntime *r, ZxNamespace *space, int parent_fd,
     }
     snprintf(temporary, sizeof temporary, ".zx-transfer-%ld-%u", (long)getpid(),
              ++space->temporary);
-    fd = openat(parent_fd, temporary, O_WRONLY | O_EXCL | O_CREAT | O_CLOEXEC, 0600);
+    fd = openat(parent_fd, temporary, O_RDWR | O_EXCL | O_CREAT | O_CLOEXEC, 0600);
   } else {
     fd = regular(parent_fd, name, O_RDONLY);
   }
@@ -463,11 +465,58 @@ static int fs_source_changed(FsResource *it) {
   return 0;
 }
 
+/* Use the existing transfer buffer for both halves of a bounded comparison.
+ * Positional reads leave the transfer cursors untouched. */
+static ZxValue fs_verify(ZxRuntime *r, FsResource *reader, FsResource *writer,
+                         unsigned char *data) {
+  if (!writer || writer->kind != FS_WRITE ||
+      (writer->verifying_source && writer->verifying_source != reader->id)) {
+    return system_error(r, EINVAL);
+  }
+  if (!writer->verifying_source) {
+    if (fsync(writer->fd) || fstat(writer->fd, &writer->initial)) {
+      return system_error(r, errno);
+    }
+    writer->verifying_source = reader->id;
+  }
+  if (writer->initial.st_size != reader->initial.st_size) {
+    return failure(r, "verification", "Copied file size differs from the source");
+  }
+  off_t left = reader->initial.st_size - writer->verified;
+  size_t count = left > FS_CHUNK / 2 ? FS_CHUNK / 2 : (size_t)left;
+  for (int side = 0; side < 2; ++side) {
+    int fd = side ? writer->fd : reader->fd;
+    size_t done = 0;
+    while (done < count) {
+      ssize_t n = pread(fd, data + side * count + done, count - done,
+                        writer->verified + (off_t)done);
+      if (n < 0 && errno == EINTR) {
+        continue;
+      }
+      if (n <= 0) {
+        return system_error(r, n ? errno : EIO);
+      }
+      done += (size_t)n;
+    }
+  }
+  if (memcmp(data, data + count, count)) {
+    return failure(r, "verification", "Copied file contents differ from the source");
+  }
+  writer->verified += (off_t)count;
+  return outcome(r, "count", zx_number(count));
+}
+
 static ZxValue fs_finish(ZxRuntime *r, ZxNamespace *space, FsResource *writer,
                          FsResource *reader) {
   int error = 0;
   struct stat output;
-  if (reader) {
+  if (writer->verifying_source) {
+    error = !reader || writer->verifying_source != reader->id ||
+                    writer->verified != writer->initial.st_size
+                ? EINVAL
+                : fs_source_changed(writer);
+  }
+  if (!error && reader) {
     error = fs_source_changed(reader);
     struct stat *source = &reader->initial;
     if (!error && fstat(writer->fd, &output)) {
@@ -619,7 +668,13 @@ static ZxValue fs_handle(ZxRuntime *r, ZxNamespace *space, ZxValue req,
     return system_error(r, ENOMEM);
   }
   unsigned char *data = space->transfer;
+  if (it->kind == FS_READ && !strcmp(action, "verify")) {
+    return fs_verify(r, it, fs_find(space, field(r, req, "target")), data);
+  }
   if (it->kind == FS_WRITE && !strcmp(action, "write")) {
+    if (it->verifying_source) {
+      return system_error(r, EINVAL);
+    }
     ZxValue bytes = field(r, req, "bytes");
     if (bytes.type != ZX_ARRAY || bytes.heap->length > FS_CHUNK) {
       return system_error(r, EINVAL);
@@ -640,7 +695,7 @@ static ZxValue fs_handle(ZxRuntime *r, ZxNamespace *space, ZxValue req,
   int pump = !strcmp(action, "transfer");
   if (it->kind == FS_READ && (pump || !strcmp(action, "read"))) {
     FsResource *dest = fs_find(space, field(r, req, "target"));
-    if (pump && (!dest || dest->kind != FS_WRITE)) {
+    if (pump && (!dest || dest->kind != FS_WRITE || dest->verifying_source)) {
       return system_error(r, EINVAL);
     }
     size_t size = FS_CHUNK;

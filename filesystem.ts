@@ -54,7 +54,7 @@ export type FileRequest =
   | { action: "next" | "close" | "poll"; handle: number }
   | { action: "read"; handle: number; limit?: number }
   | { action: "write"; handle: number; bytes: number[] }
-  | { action: "transfer"; handle: number; target: number }
+  | { action: "transfer" | "verify"; handle: number; target: number }
   | { action: "finish"; handle: number; source?: number };
 
 export type FileResult =

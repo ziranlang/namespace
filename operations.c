@@ -147,7 +147,8 @@ static void complete_frame(zx_value job, zx_value frame, zx_value reply) {
 
 static void transfer_chunk(zx_value job, zx_value frame) {
   zx_value reader = get_field(frame, "reader"), writer = get_field(frame, "writer");
-  zx_value request = handle_request("transfer", reader);
+  int verifying = zxv_truth(get_field(frame, "verifying"));
+  zx_value request = handle_request(verifying ? "verify" : "transfer", reader);
   put_field(request, "target", writer);
   zx_value reply = filesystem_request(request);
   if (!succeeded(reply)) {
@@ -156,7 +157,11 @@ static void transfer_chunk(zx_value job, zx_value frame) {
   }
   double count = zxv_as_number(get_field(reply, "count"));
   if (count > 0) {
-    increment(job, "bytes", count);
+    increment(job, verifying ? "verifiedBytes" : "bytes", count);
+    return;
+  }
+  if (!verifying && zxv_truth(get_field(get_field(frame, "task"), "verify"))) {
+    put_field(frame, "verifying", zxv_boolean(1));
     return;
   }
   /* Keep the old name untouched during transfer and cancellation. Only
@@ -247,6 +252,7 @@ static void next_child(zx_value job, zx_value frame) {
     zx_value child = path_request("copy", child_path(get_field(task, "path"), name));
     put_field(child, "action", get_field(task, "action"));
     put_field(child, "expected", get_field(entry, "revision"));
+    put_field(child, "verify", get_field(task, "verify"));
     if (string_is(get_field(task, "action"), "chmod")) {
       zx_value kind = get_field(entry, "kind");
       if (zxv_truth(get_field(entry, "link")) ||
@@ -501,6 +507,7 @@ zx_value start_file_job(zx_value tasks) {
   put_field(job, "completed", zxv_number(0));
   put_field(job, "failed", zxv_number(0));
   put_field(job, "bytes", zxv_number(0));
+  put_field(job, "verifiedBytes", zxv_number(0));
   return job;
 }
 
