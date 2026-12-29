@@ -173,3 +173,34 @@ if (filesystem({ action: "stat", path: alternate }).ok) {
 finish(reverseFileJob(undone));
 check(alternate, "new");
 console.log("Alternate restore passed");
+
+const again = finish(startFileJob([{ action: "trash", path: alternate }]));
+const key = again.results[0].destination;
+if (!key) {
+  throw new Error("Missing Trash key");
+}
+const replacement = {
+  action: "restore" as const,
+  path: key,
+  expected: revision(key),
+  destination,
+  replace: revision(destination)
+};
+for (const invalid of [
+  { ...replacement, expected: "stale" },
+  { ...replacement, replace: "stale" },
+  { ...replacement, path: "/child", expected: revision("/child") }
+]) {
+  if (stepFileJob(startFileJob([invalid]), 128).status !== "failed") {
+    throw new Error("Invalid replacement accepted");
+  }
+  check(destination, "old");
+  check(key, "new");
+}
+const replaced = finish(startFileJob([replacement]));
+check(destination, "new");
+const previous = finish(reverseFileJob(replaced));
+check(destination, "old");
+finish(reverseFileJob(previous));
+check(destination, "new");
+console.log("Restore replacement passed");

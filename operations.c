@@ -145,6 +145,47 @@ static void complete_frame(zx_value job, zx_value frame, zx_value reply) {
   }
 }
 
+static int preserve_target(zx_value job, zx_value task, zx_value *inverse) {
+  zx_value replace = get_field(task, "replace");
+  zx_value restore = zxv_undefined();
+  if (zxv_truth(replace)) {
+    zx_value trash = path_request("trash", get_field(task, "destination"));
+    put_field(trash, "expected", replace);
+    zx_value saved = filesystem_request(trash);
+    if (!succeeded(saved)) {
+      record_result(job, saved);
+      return 0;
+    }
+    zx_value path = get_field(saved, "path");
+    restore = path_request("restore", path);
+    zx_value info = filesystem_request(path_request("stat", path));
+    if (!succeeded(info)) {
+      increment(job, "committed", 1);
+      record_result(
+          job, file_error("partial",
+                          "Previous file moved to Trash but could not be inspected"));
+      return 0;
+    }
+    put_field(restore, "expected", get_field(get_field(info, "entry"), "revision"));
+  }
+  *inverse = restore;
+  return 1;
+}
+
+static zx_value finish_replacement(zx_value job, zx_value restore, zx_value result) {
+  if (zxv_truth(restore)) {
+    if (succeeded(result)) {
+      append_value(get_field(job, "inverse"), restore);
+    } else if (!succeeded(filesystem_request(restore))) {
+      increment(job, "committed", 1);
+      append_value(get_field(job, "inverse"), restore);
+      result = file_error("partial",
+                          "Replacement failed. Recover the previous file from Trash.");
+    }
+  }
+  return result;
+}
+
 static void transfer_chunk(zx_value job, zx_value frame) {
   zx_value reader = get_field(frame, "reader"), writer = get_field(frame, "writer");
   int verifying = zxv_truth(get_field(frame, "verifying"));
@@ -166,43 +207,16 @@ static void transfer_chunk(zx_value job, zx_value frame) {
   }
   /* Keep the old name untouched during transfer and cancellation. Only
    * displace it at EOF, in the same job step as the no-clobber commit. */
-  zx_value task = get_field(frame, "task"), replace = get_field(task, "replace");
-  zx_value restore = zxv_undefined();
-  if (zxv_truth(replace)) {
-    zx_value trash = path_request("trash", get_field(task, "destination"));
-    put_field(trash, "expected", replace);
-    zx_value saved = filesystem_request(trash);
-    if (!succeeded(saved)) {
-      record_result(job, saved);
-      return;
-    }
-    zx_value path = get_field(saved, "path");
-    restore = path_request("restore", path);
-    zx_value info = filesystem_request(path_request("stat", path));
-    if (!succeeded(info)) {
-      increment(job, "committed", 1);
-      record_result(
-          job, file_error("partial",
-                          "Previous file moved to Trash but could not be inspected"));
-      return;
-    }
-    put_field(restore, "expected", get_field(get_field(info, "entry"), "revision"));
+  zx_value restore;
+  if (!preserve_target(job, get_field(frame, "task"), &restore)) {
+    return;
   }
   zx_value finish = handle_request("finish", writer);
   put_field(finish, "source", reader);
   zx_value result = filesystem_request(finish);
   put_field(frame, "writer", zxv_number(0));
   close_handle(frame, "reader");
-  if (zxv_truth(restore)) {
-    if (succeeded(result)) {
-      append_value(get_field(job, "inverse"), restore);
-    } else if (!succeeded(filesystem_request(restore))) {
-      increment(job, "committed", 1);
-      append_value(get_field(job, "inverse"), restore);
-      result = file_error("partial",
-                          "Replacement failed. Recover the previous file from Trash.");
-    }
-  }
+  result = finish_replacement(job, restore, result);
   complete_frame(job, frame, result);
 }
 
@@ -312,7 +326,8 @@ static void begin_frame(zx_value job, zx_value frame) {
       return;
     }
     if (string_is(action, "copy") || string_is(action, "move") ||
-        string_is(action, "rename") || string_is(action, "link")) {
+        string_is(action, "rename") || string_is(action, "link") ||
+        (string_is(action, "restore") && zxv_truth(get_field(task, "replace")))) {
       zx_value to = filesystem_request(path_request("resolve", dest));
       if (!succeeded(to) || !zxv_equal(dest, get_field(to, "path")) ||
           string_is(dest, "/")) {
@@ -372,7 +387,8 @@ static void begin_frame(zx_value job, zx_value frame) {
   }
   if (string_is(action, "create") || string_is(action, "mkdir") ||
       string_is(action, "rename") || string_is(action, "trash") ||
-      string_is(action, "restore") || string_is(action, "link")) {
+      (string_is(action, "restore") && !zxv_truth(get_field(task, "replace"))) ||
+      string_is(action, "link")) {
     complete_frame(job, frame, filesystem_request(task));
     return;
   }
@@ -402,7 +418,8 @@ static void begin_frame(zx_value job, zx_value frame) {
     return;
   }
   int deleting = string_is(action, "delete") || string_is(action, "purge");
-  if (!deleting && !string_is(action, "move") && !string_is(action, "copy")) {
+  if (!deleting && !string_is(action, "move") && !string_is(action, "copy") &&
+      !string_is(action, "restore")) {
     record_result(job, file_error("invalid-request", "Unknown file task"));
     return;
   }
@@ -423,10 +440,29 @@ static void begin_frame(zx_value job, zx_value frame) {
     zx_value old = get_field(existing, "entry");
     if (!string_is(get_field(entry, "kind"), "file") ||
         !string_is(get_field(old, "kind"), "file") ||
+        zxv_truth(get_field(old, "link")) || zxv_truth(get_field(entry, "link")) ||
         zxv_equal(get_field(old, "id"), get_field(entry, "id")) ||
         !zxv_equal(get_field(old, "revision"), replace)) {
       record_result(
           job, file_error("conflict", "Expected a different unchanged regular file"));
+      return;
+    }
+    if (string_is(action, "restore")) {
+      if (!zxv_equal(get_field(entry, "revision"), get_field(task, "expected"))) {
+        record_result(job, file_error("conflict", "Expected the unchanged Trash item"));
+        return;
+      }
+      zx_value info = task_request(task, "trashInfo");
+      if (!succeeded(info)) {
+        record_result(job, info);
+        return;
+      }
+      zx_value restore;
+      if (!preserve_target(job, task, &restore)) {
+        return;
+      }
+      zx_value result = task_request(task, "restore");
+      complete_frame(job, frame, finish_replacement(job, restore, result));
       return;
     }
     if (string_is(action, "move")) {

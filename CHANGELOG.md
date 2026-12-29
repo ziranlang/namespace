@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Restore Trash items to an alternate path without overwriting files.
+- Restore to another path or explicitly replace an unchanged file with undo.
 - Expose filesystem identifiers for device-aware copy scheduling.
 - Share one Linux notification queue across watched folders, and retry after temporary quota errors.
 - Optionally compare copied files with their sources before publishing them.

@@ -99,9 +99,9 @@ if (first && first.kind === "file") {
   and advances `verifiedBytes`. Filesystem caches may serve reads. Cancellation
   during comparison discards the staging file and preserves any prior target.
   Completed children stay committed. A move tries rename and streams across
-  filesystems only for a cross-device result. Destinations must be unused unless a regular file copy or move specifies the
-  exact existing destination revision in `replace`. Replacements stage the
-  incoming data first, preserve the prior file in Trash at commit and include
+  filesystems only for a cross-device result. Destinations must be unused unless a regular file copy, move or restore specifies the
+  exact existing destination revision in `replace`. Copy and move jobs stage the
+  incoming data first. All three preserve the prior file in Trash at commit and include
   its restoration in undo. The final rename still requires an unused name.
   `reverseFileJob` creates a new job for reversible completed tasks in reverse
   order, including a revision check. Delete and purge are permanent. Callers
@@ -121,7 +121,8 @@ On Linux, a `restore` task or filesystem request accepts an optional `destinatio
 The provider checks the original Trash record and uses the existing rooted path
 resolver and no-overwrite rename. The destination must be outside Trash. The
 result and undo history use the actual restored path. Omitting the destination
-restores the recorded location.
+restores the recorded location. Replacement jobs require an explicit destination,
+the source revision in `expected` and the destination revision in `replace`.
 
 Linux supports inotify and Trash. With the system root, the provider uses
 `$XDG_DATA_HOME/Trash` (by default `~/.local/share/Trash`) with
@@ -129,7 +130,7 @@ Linux supports inotify and Trash. With the system root, the provider uses
 A restricted root keeps its own `.Trash-<uid>` inside that namespace.
 A failed move to Trash leaves the original in place, including on a different
 filesystem. `trashPath` gives the files directory. `trashInfo` resolves the
-original path. Restore refuses to replace another entry. Purge removes the
+original path. Direct restore requests refuse to replace another entry. Purge removes the
 matching metadata after removing the item. Browser mounts support the paged
 model and byte streams. Watches and Trash report unsupported there.
 
