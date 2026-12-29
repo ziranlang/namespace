@@ -29,14 +29,15 @@ typedef struct FsResource {
   off_t verified;
   char temporary[80];
   char *name;
+  const char *writing_path;
 } FsResource;
 
 /* A different process can rename a sibling while a transfer is suspended.
  * Only publish or discard the inode reserved by this writer. */
 static int fs_still_staged(FsResource *item) {
   struct stat current;
-  return item->temporary[0] &&
-         !fstatat(item->parent, item->temporary, &current, AT_SYMLINK_NOFOLLOW) &&
+  return item->writing_path &&
+         !fstatat(item->parent, item->writing_path, &current, AT_SYMLINK_NOFOLLOW) &&
          current.st_dev == item->initial.st_dev &&
          current.st_ino == item->initial.st_ino;
 }
@@ -74,7 +75,7 @@ static void fs_release(ZxNamespace *space, FsResource *item) {
   }
   if (item->parent >= 0) {
     if (fs_still_staged(item)) {
-      unlinkat(item->parent, item->temporary, 0);
+      unlinkat(item->parent, item->writing_path, 0);
     }
     close(item->parent);
   }
@@ -449,7 +450,8 @@ static ZxValue fs_watch(ZxRuntime *r, ZxNamespace *space, int fd) {
 static ZxValue fs_stream(ZxRuntime *r, ZxNamespace *space, int parent_fd,
                          const char *name, ZxValue req, int writing) {
   int fd;
-  char temporary[80];
+  char temporary[80] = {0};
+  const char *output = temporary;
   if (writing) {
     struct stat st;
     /* A replacement may stage beside a matching file. Finish still never
@@ -464,9 +466,15 @@ static ZxValue fs_stream(ZxRuntime *r, ZxNamespace *space, int parent_fd,
     } else if (errno != ENOENT || field(r, req, "expected").type != ZX_VOID) {
       return system_error(r, errno);
     }
-    snprintf(temporary, sizeof temporary, ".zx-transfer-%ld-%u", (long)getpid(),
-             ++space->temporary);
-    fd = openat(parent_fd, temporary, O_RDWR | O_EXCL | O_CREAT | O_CLOEXEC, 0600);
+    ZxValue direct = field(r, req, "direct");
+    if (direct.type == ZX_BOOLEAN && direct.number &&
+        field(r, req, "expected").type == ZX_VOID) {
+      output = name;
+    } else {
+      snprintf(temporary, sizeof temporary, ".zx-transfer-%ld-%u", (long)getpid(),
+               ++space->temporary);
+    }
+    fd = openat(parent_fd, output, O_RDWR | O_EXCL | O_CREAT | O_CLOEXEC, 0600);
   } else {
     fd = regular(parent_fd, name, O_RDONLY);
   }
@@ -476,7 +484,7 @@ static ZxValue fs_stream(ZxRuntime *r, ZxNamespace *space, int parent_fd,
   FsResource *it = fs_resource(space, writing ? FS_WRITE : FS_READ, fd);
   if (!it) {
     if (writing) {
-      unlinkat(parent_fd, temporary, 0);
+      unlinkat(parent_fd, output, 0);
     }
     return system_error(r, ENOMEM);
   }
@@ -485,16 +493,21 @@ static ZxValue fs_stream(ZxRuntime *r, ZxNamespace *space, int parent_fd,
     it->parent = fcntl(parent_fd, F_DUPFD_CLOEXEC, 0);
     if (it->parent < 0) {
       error = errno;
-      unlinkat(parent_fd, temporary, 0);
+      unlinkat(parent_fd, output, 0);
     } else {
       if (fstat(fd, &it->initial)) {
         error = errno;
-        unlinkat(parent_fd, temporary, 0);
+        unlinkat(parent_fd, output, 0);
       }
       strcpy(it->temporary, temporary);
       it->name = strdup(name);
       if (!it->name) {
+        if (!error) {
+          unlinkat(parent_fd, output, 0);
+        }
         error = ENOMEM;
+      } else if (!error) {
+        it->writing_path = temporary[0] ? it->temporary : it->name;
       }
     }
   } else if (fstat(fd, &it->initial)) {
@@ -607,12 +620,12 @@ static ZxValue fs_finish(ZxRuntime *r, ZxNamespace *space, FsResource *writer,
     error = errno;
   }
   writer->fd = -1;
-  if (!error &&
+  if (!error && writer->temporary[0] &&
       fs_rename(writer->parent, writer->temporary, writer->parent, writer->name)) {
     error = errno;
   }
   if (!error) {
-    writer->temporary[0] = 0;
+    writer->writing_path = NULL;
   }
   fs_release(space, writer);
   if (error) {

@@ -17,6 +17,7 @@ zx_value filesystem_request(zx_value request) {
   copy_field(wire, request, "path");
   copy_field(wire, request, "destination");
   copy_field(wire, request, "expected");
+  copy_field(wire, request, "direct");
   copy_field(wire, request, "handle");
   copy_field(wire, request, "source");
   copy_field(wire, request, "target");

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Optionally show new files under their final names while copying. Replacements still use intermediate files.
+
 - Restore to another path or explicitly replace an unchanged file with undo. Preserve new contents when undoing folder creation.
 - Expose filesystem identifiers for device-aware copy scheduling.
 - Share one Linux notification queue across watched folders, and retry after temporary quota errors.

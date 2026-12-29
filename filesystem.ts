@@ -23,6 +23,7 @@ export interface FileEntry {
 
 export type FileRequest =
   | { action: "groups" }
+  | { action: "openWrite"; path: string; expected?: string; direct?: boolean }
   | { action: "restore"; path: string; expected?: string; destination?: string }
   | { action: "chgrp"; path: string; gid: number; expected: string }
   | { action: "chmod"; path: string; mode: number; expected: string }
@@ -35,7 +36,6 @@ export type FileRequest =
         | "stat"
         | "watch"
         | "openRead"
-        | "openWrite"
         | "mkdir"
         | "create"
         | "unlink"

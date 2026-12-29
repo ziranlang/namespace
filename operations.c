@@ -270,6 +270,7 @@ static void next_child(zx_value job, zx_value frame) {
     put_field(child, "action", get_field(task, "action"));
     put_field(child, "expected", get_field(entry, "revision"));
     put_field(child, "verify", get_field(task, "verify"));
+    put_field(child, "direct", get_field(task, "direct"));
     if (string_is(get_field(task, "action"), "chmod")) {
       zx_value kind = get_field(entry, "kind");
       if (zxv_truth(get_field(entry, "link")) ||
@@ -524,6 +525,8 @@ static void begin_frame(zx_value job, zx_value frame) {
   zx_value write_request = path_request("openWrite", dest);
   if (zxv_truth(replace)) {
     put_field(write_request, "expected", replace);
+  } else if (zxv_equal(get_field(task, "direct"), zxv_boolean(1))) {
+    put_field(write_request, "direct", zxv_boolean(1));
   }
   zx_value writer = filesystem_request(write_request);
   if (!succeeded(writer)) {

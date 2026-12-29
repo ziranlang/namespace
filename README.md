@@ -88,16 +88,21 @@ if (first && first.kind === "file") {
   abandoned cursors, watches and readers with `close`. Use `openRead` and
   `openWrite` with `read`/`write` or direct `transfer` (64 KiB per call).
   `finish` consumes the writer and commits a new file. Closing a writer before
-  finish discards its staging file. Failures carry `ok: false`, `error` and
+  finish discards its unfinished output. Failures carry `ok: false`, `error` and
   `message`. See [the typed requests and results](filesystem.ts).
 - **`operations`** accepts canonical absolute non-root paths. A `FileTask`
   describes copy, move, rename, link, create, mkdir, trash, restore, delete or
   purge. `stepFileJob` runs up to 128 steps. `cancelFileJob` closes active
   resources. A cancelled or partial batch reports committed entries per task.
-  Set `verify: true` to compare staged regular files with their sources before
-  publishing any copied bytes. Each comparison step reads up to 32 KiB per file
+  Copies stage new files by default. Set `direct: true` on a copy, move or
+  `openWrite` request to expose new files under their destination names as they
+  grow. Closing an unfinished writer removes its file only if the same inode
+  is still there. Replacements always stage. An interrupted process can leave
+  an incomplete direct copy behind.
+  Set `verify: true` to compare regular files with their sources before
+  completing the task. Each comparison step reads up to 32 KiB per file
   and advances `verifiedBytes`. Filesystem caches may serve reads. Cancellation
-  during comparison discards the staging file and preserves any prior target.
+  during comparison discards the unfinished file and preserves any prior target.
   Completed children stay committed. A move tries rename and streams across
   filesystems only for a cross-device result. Destinations must be unused unless a regular file copy, move or restore specifies the
   exact existing destination revision in `replace`. Copy and move jobs stage the

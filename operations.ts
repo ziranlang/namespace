@@ -26,7 +26,9 @@ export type FileTask = {
   expected?: string;
   /** Revision of the regular destination file to preserve in Trash before commit. */
   replace?: string;
-  /** Compare regular files with their staged copies before publication. */
+  /** Write new files under their final names during transfer. Replacements always stage. */
+  direct?: boolean;
+  /** Compare regular files with their copies before completing the task. */
   verify?: boolean;
   /** Trash only an empty directory by ID. For mkdir, apply this guard on undo. */
   emptyOnly?: boolean;
