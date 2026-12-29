@@ -118,6 +118,12 @@ identifies the underlying device and inode. Hard links can share this ID.
 `revision` additionally includes change time and size. An `expected` revision
 rejects an intervening change. Directory traversal never follows symlinks.
 Copying a symlink copies its target text.
+`size` counts regular file bytes or the symbolic link's own length. On Linux,
+`allocatedSize` gives bytes allocated on disk when known, including zero for
+an unallocated sparse file. The provider uses the existing no-follow `statx`
+or `stat` result and Linux's 512-byte block units, without an extra filesystem
+lookup or library. Other hosts may omit this field.
+
 The explicit `linkTarget` request returns a resolved virtual `path` and `entry`.
 Absolute links start at the namespace root. Resolution rejects paths above the
 root and chains longer than 40 links. It leaves mutation and traversal unchanged.

@@ -178,6 +178,9 @@ static int fs_entry_stat(int fd, const char *name, struct stat *st, int64_t *cre
     st->st_ino = sx.stx_ino;
     st->st_mode = sx.stx_mode;
     st->st_size = sx.stx_size;
+    st->st_blocks = (sx.stx_mask & STATX_BLOCKS) && sx.stx_blocks <= INT64_MAX
+                        ? (int64_t)sx.stx_blocks
+                        : -1;
     st->st_uid = sx.stx_uid;
     st->st_gid = sx.stx_gid;
     st->st_nlink = sx.stx_nlink;
@@ -295,8 +298,14 @@ static ZxValue fs_entry(ZxRuntime *r, ZxNamespace *space, const char *name,
                     : S_ISREG(st->st_mode) ? "file"
                                            : "other"));
   fs_set(r, entry, "link", zx_boolean(S_ISLNK(st->st_mode)));
-  fs_set(r, entry, "size", zx_number(S_ISREG(st->st_mode) ? (double)st->st_size : 0));
+  fs_set(r, entry, "size",
+         zx_number(S_ISREG(st->st_mode) || S_ISLNK(st->st_mode) ? (double)st->st_size
+                                                                : 0));
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
+  // Linux reports allocated space in 512-byte units, including for sparse files.
+  if (st->st_blocks >= 0 && st->st_blocks <= 9007199254740991LL / 512) {
+    fs_set(r, entry, "allocatedSize", zx_number((double)st->st_blocks * 512));
+  }
   fs_read_identities(space);
   fs_name(r, entry, "owner", st->st_uid, space->users, space->user_count);
   fs_name(r, entry, "group", st->st_gid, space->groups, space->group_count);

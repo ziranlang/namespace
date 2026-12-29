@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report allocated bytes on Linux and measure symbolic links without following them.
 - Optionally show new files under their final names while copying. Replacements still use intermediate files.
 
 - Restore to another path or explicitly replace an unchanged file with undo. Preserve new contents when undoing folder creation.

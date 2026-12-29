@@ -9,6 +9,7 @@ export interface FileEntry {
   device?: string;
   revision: string;
   size: number;
+  allocatedSize?: number;
   owner?: string;
   group?: string;
   uid?: number;
