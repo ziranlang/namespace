@@ -204,3 +204,24 @@ check(destination, "old");
 finish(reverseFileJob(previous));
 check(destination, "new");
 console.log("Restore replacement passed");
+
+const tree = finish(
+  startFileJob([
+    { action: "mkdir", path: "/tree", emptyOnly: true },
+    { action: "mkdir", path: "/tree/branch", emptyOnly: true },
+    { action: "create", path: "/tree/branch/leaf" }
+  ])
+);
+const removedTree = finish(reverseFileJob(tree));
+if (filesystem({ action: "stat", path: "/tree" }).ok) {
+  throw new Error("Empty ancestors retained");
+}
+const back = finish(reverseFileJob(removedTree));
+revision("/tree/branch/leaf");
+finish(startFileJob([{ action: "create", path: "/tree/branch/unrelated" }]));
+finish(reverseFileJob(back));
+revision("/tree/branch/unrelated");
+if (filesystem({ action: "stat", path: "/tree/branch/leaf" }).ok) {
+  throw new Error("Undo left original leaf");
+}
+console.log("Guarded ancestor undo passed");

@@ -28,7 +28,7 @@ export type FileTask = {
   replace?: string;
   /** Compare regular files with their staged copies before publication. */
   verify?: boolean;
-  /** Trash a merged directory only if empty. Supply its stable ID as expected. */
+  /** Trash only an empty directory by ID. For mkdir, apply this guard on undo. */
   emptyOnly?: boolean;
   /** For chmod, specify the target mode and expected revision. */
   mode?: number;

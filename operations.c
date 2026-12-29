@@ -76,7 +76,10 @@ static void record_result(zx_value job, zx_value reply) {
         }
         // Undo restores the parent before its children. Redo moves those children
         // first, so identify the parent by ID and check its contents again.
-        const char *key = empty && string_is(action, "restore") ? "id" : "revision";
+        const char *key =
+            empty && (string_is(action, "restore") || string_is(action, "mkdir"))
+                ? "id"
+                : "revision";
         put_field(inverse, "expected", get_field(get_field(stat, "entry"), key));
         append_value(get_field(job, "inverse"), inverse);
       } else {

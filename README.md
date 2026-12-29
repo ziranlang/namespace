@@ -124,6 +124,8 @@ result and undo history use the actual restored path. Omitting the destination
 restores the recorded location. Replacement jobs require an explicit destination,
 the source revision in `expected` and the destination revision in `replace`.
 
+Set `emptyOnly` on parent `mkdir` jobs to retain any folders containing new files during undo.
+
 Linux supports inotify and Trash. With the system root, the provider uses
 `$XDG_DATA_HOME/Trash` (by default `~/.local/share/Trash`) with
 [Trash metadata](https://specifications.freedesktop.org/trash/latest/).
