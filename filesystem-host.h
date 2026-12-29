@@ -19,6 +19,10 @@ typedef struct FsResource {
   unsigned id;
   FsKind kind;
   int fd, parent;
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+  int watch_id;
+  unsigned watch_events;
+#endif
   DIR *dir;
   struct stat initial;
   unsigned verifying_source;
@@ -43,6 +47,26 @@ static void fs_release(ZxNamespace *space, FsResource *item) {
     link = &(*link)->next;
   }
   *link = item->next;
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+  if (item->kind == FS_WATCH && item->fd >= 0) {
+    int shared = 0, duplicate = 0;
+    for (FsResource *peer = space->resources; peer; peer = peer->next) {
+      if (peer->kind != FS_WATCH) {
+        continue;
+      }
+      shared = 1;
+      if (peer->watch_id == item->watch_id) {
+        duplicate = 1;
+      }
+    }
+    if (shared) {
+      if (!duplicate) {
+        inotify_rm_watch(item->fd, item->watch_id);
+      }
+      item->fd = -1;
+    }
+  }
+#endif
   if (item->dir) {
     closedir(item->dir);
   } else if (item->fd >= 0) {
@@ -62,7 +86,9 @@ static FsResource *fs_resource(ZxNamespace *space, FsKind kind, int fd) {
   FsResource *item = calloc(1, sizeof(*item));
   if (!item || space->serial == UINT32_MAX) {
     free(item);
-    close(fd);
+    if (fd >= 0) {
+      close(fd);
+    }
     errno = ENOMEM;
     return NULL;
   }
@@ -365,7 +391,19 @@ static int fs_rename(int from, const char *name, int to, const char *dest) {
 
 static ZxValue fs_watch(ZxRuntime *r, ZxNamespace *space, int fd) {
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
-  int watcher = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+  /* A namespace has one event queue. Each handle consumes its own flags,
+   * including when two panes watch the same inode. */
+  int watcher = -1;
+  for (FsResource *peer = space->resources; peer; peer = peer->next) {
+    if (peer->kind == FS_WATCH) {
+      watcher = peer->fd;
+      break;
+    }
+  }
+  int fresh = watcher < 0;
+  if (fresh) {
+    watcher = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+  }
   if (watcher < 0) {
     return system_error(r, errno);
   }
@@ -373,13 +411,25 @@ static ZxValue fs_watch(ZxRuntime *r, ZxNamespace *space, int fd) {
   snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
   unsigned mask = IN_CREATE | IN_ATTRIB | IN_CLOSE_WRITE | IN_DELETE | IN_MOVED_FROM |
                   IN_MOVED_TO | IN_MOVE_SELF | IN_DELETE_SELF;
-  if (inotify_add_watch(watcher, path, mask) < 0) {
+  FsResource *it = fs_resource(space, FS_WATCH, -1);
+  if (!it) {
     int error = errno;
-    close(watcher);
+    if (fresh) {
+      close(watcher);
+    }
     return system_error(r, error);
   }
-  FsResource *it = fs_resource(space, FS_WATCH, watcher);
-  return it ? outcome(r, "handle", zx_number(it->id)) : system_error(r, errno);
+  it->watch_id = inotify_add_watch(watcher, path, mask);
+  if (it->watch_id < 0) {
+    int error = errno;
+    fs_release(space, it);
+    if (fresh) {
+      close(watcher);
+    }
+    return system_error(r, error);
+  }
+  it->fd = watcher;
+  return outcome(r, "handle", zx_number(it->id));
 #else
   (void)space;
   (void)fd;
@@ -564,9 +614,8 @@ static ZxValue fs_finish(ZxRuntime *r, ZxNamespace *space, FsResource *writer,
   return outcome(r, "id", zx_utf8(r, id));
 }
 
-static ZxValue fs_poll(ZxRuntime *r, FsResource *it) {
+static ZxValue fs_poll(ZxRuntime *r, ZxNamespace *space, FsResource *it) {
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
-  int changed = 0, overflow = 0, detached = 0;
   for (int i = 0; i < 8; i++) {
     union {
       struct inotify_event alignment;
@@ -589,23 +638,28 @@ static ZxValue fs_poll(ZxRuntime *r, FsResource *it) {
     for (size_t at = 0; at < (size_t)n;) {
       const struct inotify_event *event =
           (const struct inotify_event *)(buffer.bytes + at);
-      if (event->mask & IN_Q_OVERFLOW) {
-        overflow = 1;
+      for (FsResource *peer = space->resources; peer; peer = peer->next) {
+        if (peer->kind == FS_WATCH &&
+            (peer->watch_id == event->wd || (event->mask & IN_Q_OVERFLOW))) {
+          peer->watch_events |= event->mask;
+        }
       }
-      if (event->mask & (IN_IGNORED | IN_MOVE_SELF | IN_DELETE_SELF | IN_UNMOUNT)) {
-        detached = 1;
-      }
-      changed = 1;
       at += sizeof(*event) + event->len;
     }
   }
   ZxValue result = fs_reply(r);
-  fs_set(r, result, "changed", zx_boolean(changed || overflow || detached));
+  unsigned events = it->watch_events;
+  it->watch_events = 0;
+  int overflow = (events & IN_Q_OVERFLOW) != 0;
+  int detached =
+      (events & (IN_IGNORED | IN_MOVE_SELF | IN_DELETE_SELF | IN_UNMOUNT)) != 0;
+  fs_set(r, result, "changed", zx_boolean(events != 0));
   fs_set(r, result, "overflow", zx_boolean(overflow));
   fs_set(r, result, "detached", zx_boolean(detached));
   return namespace_wire(r, result);
 #else
   (void)it;
+  (void)space;
   return system_error(r, ENOTSUP);
 #endif
 }
@@ -623,7 +677,7 @@ static ZxValue fs_handle(ZxRuntime *r, ZxNamespace *space, ZxValue req,
     return fs_page(r, space, it);
   }
   if (it->kind == FS_WATCH && !strcmp(action, "poll")) {
-    return fs_poll(r, it);
+    return fs_poll(r, space, it);
   }
   if (it->kind == FS_WRITE && !strcmp(action, "finish")) {
     ZxValue source = field(r, req, "source");
