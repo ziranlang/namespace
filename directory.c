@@ -85,19 +85,23 @@ static void directory_page(zx_value model, zx_value page) {
   zx_value options = get_field(model, "options");
   zx_value staged = get_field(model, "staged");
   zx_value entries = get_field(page, "entries");
+  double hidden = zxv_as_number(get_field(model, "stagedHidden"));
   for (int i = 0; i < zxv_length(entries); i++) {
     zx_value entry = zxv_get(entries, zxv_number(i));
-    if (zxv_truth(get_field(options, "hidden")) ||
-        zxv_char_code(get_field(entry, "name"), 0) != '.') {
+    int dot = zxv_char_code(get_field(entry, "name"), 0) == '.';
+    hidden += dot;
+    if (!dot || zxv_truth(get_field(options, "hidden"))) {
       append_value(staged, entry);
     }
   }
+  put_field(model, "stagedHidden", zxv_number(hidden));
   zx_value cursor = get_field(page, "cursor");
   put_field(model, "cursor", cursor);
   put_field(model, "loading", zxv_boolean(zxv_truth(cursor)));
   if (!zxv_truth(cursor) ||
       (!zxv_truth(get_field(model, "published")) && zxv_length(staged))) {
     put_field(model, "entries", directory_sort(staged, options));
+    put_field(model, "hiddenCount", zxv_number(hidden));
     put_field(model, "published", zxv_boolean(1));
     changed(model);
   }
@@ -114,6 +118,7 @@ void directory_refresh(zx_value model) {
   put_field(model, "generation", zxv_number(++directory_generation));
   put_field(model, "error", zxv_string(""));
   put_field(model, "staged", zxv_array());
+  put_field(model, "stagedHidden", zxv_number(0));
   zx_value path = get_field(model, "path");
   if (zxv_truth(get_field(get_field(model, "options"), "watch")) &&
       !zxv_truth(get_field(model, "watcher"))) {
@@ -133,6 +138,7 @@ zx_value directory_open(zx_value path, zx_value options) {
   put_field(model, "path", path);
   put_field(model, "options", options);
   put_field(model, "version", zxv_number(0));
+  put_field(model, "hiddenCount", zxv_number(0));
   put_field(model, "nextPoll", zxv_number(0));
   put_field(model, "closed", zxv_boolean(0));
   put_field(model, "watchError", zxv_string(""));

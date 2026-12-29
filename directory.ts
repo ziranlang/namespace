@@ -20,6 +20,7 @@ export type Directory = {
   generation: number;
   version: number;
   entries: FileEntry[];
+  hiddenCount: number;
   loading: boolean;
   error: string;
   watchError: string;
