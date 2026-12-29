@@ -22,6 +22,8 @@ appear as `other` in a listing and cannot be followed. The configured root
 and its mount and hard-link contents remain under the embedding user's
 control. See [the source review](audit/README.md) for the threat boundary.
 
+`FileEntry.device` identifies the filesystem containing an entry when the provider supplies it. Compare these opaque strings within a session to schedule transfers. They do not identify physical disks or persist across remounts.
+
 ## C programs
 
 `file.h` reads, writes, inspects and lists files in the same root. Run

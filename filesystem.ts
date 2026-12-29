@@ -6,6 +6,7 @@ export interface FileEntry {
   kind: "file" | "directory" | "other";
   link: boolean;
   id: string;
+  device?: string;
   revision: string;
   size: number;
   owner?: string;

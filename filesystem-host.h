@@ -283,6 +283,9 @@ static ZxValue fs_entry(ZxRuntime *r, ZxNamespace *space, const char *name,
   fs_identity(st, id);
   fs_set(r, entry, "name", fs_display(r, name));
   fs_set(r, entry, "id", zx_utf8(r, id));
+  char device[32];
+  snprintf(device, sizeof(device), "%llu", (unsigned long long)st->st_dev);
+  fs_set(r, entry, "device", zx_utf8(r, device));
   char revision[128];
   fs_revision(st, revision);
   fs_set(r, entry, "revision", zx_utf8(r, revision));
