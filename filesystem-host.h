@@ -405,6 +405,9 @@ static ZxValue fs_watch(ZxRuntime *r, ZxNamespace *space, int fd) {
     watcher = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
   }
   if (watcher < 0) {
+    if (errno == EMFILE || errno == ENFILE) {
+      return failure(r, "busy", "Linux file notification limit reached");
+    }
     return system_error(r, errno);
   }
   char path[64];
@@ -425,6 +428,9 @@ static ZxValue fs_watch(ZxRuntime *r, ZxNamespace *space, int fd) {
     fs_release(space, it);
     if (fresh) {
       close(watcher);
+    }
+    if (error == ENOSPC) {
+      return failure(r, "busy", "Linux folder watch limit reached");
     }
     return system_error(r, error);
   }

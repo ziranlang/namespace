@@ -123,7 +123,11 @@ void directory_refresh(zx_value model) {
   if (zxv_truth(get_field(get_field(model, "options"), "watch")) &&
       !zxv_truth(get_field(model, "watcher"))) {
     zx_value watch = filesystem_request(path_request("watch", path));
+    put_field(
+        model, "retryWatch",
+        zxv_boolean(!succeeded(watch) && string_is(get_field(watch, "error"), "busy")));
     if (succeeded(watch)) {
+      put_field(model, "retryDelay", zxv_number(1500));
       put_field(model, "watcher", get_field(watch, "handle"));
       put_field(model, "watchError", zxv_string(""));
     } else {
@@ -140,6 +144,7 @@ zx_value directory_open(zx_value path, zx_value options) {
   put_field(model, "version", zxv_number(0));
   put_field(model, "hiddenCount", zxv_number(0));
   put_field(model, "nextPoll", zxv_number(0));
+  put_field(model, "retryDelay", zxv_number(1500));
   put_field(model, "closed", zxv_boolean(0));
   put_field(model, "watchError", zxv_string(""));
   put_field(model, "entries", zxv_array());
@@ -156,6 +161,17 @@ zx_value directory_tick(zx_value model, double time) {
   zx_value watcher = get_field(model, "watcher");
   if (zxv_truth(cursor)) {
     directory_page(model, filesystem_request(handle_request("next", cursor)));
+  } else if (zxv_truth(get_field(model, "retryWatch")) &&
+             time >= zxv_as_number(get_field(model, "nextPoll"))) {
+    /* Reacquire the subscription and cover the gap with a fresh listing.
+     * Limit retries when the session has exhausted its inotify quota. */
+    double delay = zxv_as_number(get_field(model, "retryDelay"));
+    put_field(model, "nextPoll", zxv_number(time + delay));
+    put_field(model, "retryDelay", zxv_number(delay < 15000 ? delay * 2 : 30000));
+    directory_refresh(model);
+    if (zxv_truth(get_field(model, "watcher"))) {
+      put_field(model, "nextPoll", zxv_number(time + 180));
+    }
   } else if (zxv_truth(watcher) &&
              time >= zxv_as_number(get_field(model, "nextPoll"))) {
     put_field(model, "nextPoll", zxv_number(time + 180));
