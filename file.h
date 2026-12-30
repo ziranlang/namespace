@@ -78,13 +78,28 @@ static inline unsigned char *ziran_file_read(const char *path, size_t *length) {
   for (;;) {
     reply = zx_call(service, wire);
     size_t count = zxv_is_string(reply) ? (size_t)zxv_length(reply) : 0;
-    char *block = count ? zxv_utf8(reply) : NULL;
-    ok = block && block[0] == 'b' && count - 1 <= size - at;
+    ok = count && count - 1 <= size - at && zxv_char_code(reply, 0) == 'b';
     if (ok && count > 1) {
-      memcpy(data + at, block + 1, count - 1);
+      if (zxv_is_bytes(reply)) {
+        char *block = zxv_utf8(reply);
+        ok = block != NULL;
+        if (ok) {
+          memcpy(data + at, block + 1, count - 1);
+        }
+        free(block);
+      } else {
+        /* The web service bridge carries each raw byte in a UTF-16 unit.
+         * Encoding those units as UTF-8 would expand bytes above 127. */
+        unsigned short *units = malloc(count * sizeof(*units));
+        ok = units && zxv_unit_data(reply, units, count) == count;
+        for (size_t i = 1; ok && i < count; i++) {
+          ok = units[i] <= 255;
+          data[at + i - 1] = (unsigned char)units[i];
+        }
+        free(units);
+      }
       at += count - 1;
     }
-    free(block);
     if (!ok || count == 1) {
       break;
     }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve binary files when reading through the web service bridge.
 - Report allocated bytes on Linux and measure symbolic links without following them.
 - Optionally show new files under their final names while copying. Replacements still use intermediate files.
 
