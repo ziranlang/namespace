@@ -555,7 +555,7 @@ static ZxValue fs_verify(ZxRuntime *r, FsResource *reader, FsResource *writer,
     return system_error(r, EINVAL);
   }
   if (!writer->verifying_source) {
-    if (fsync(writer->fd) || fstat(writer->fd, &writer->initial)) {
+    if (sync_file(writer->fd) || fstat(writer->fd, &writer->initial)) {
       return system_error(r, errno);
     }
     writer->verifying_source = reader->id;
@@ -616,7 +616,7 @@ static ZxValue fs_finish(ZxRuntime *r, ZxNamespace *space, FsResource *writer,
     }
 #endif
   }
-  if (!error && fsync(writer->fd)) {
+  if (!error && sync_file(writer->fd)) {
     error = errno;
   }
   if (!error && fstat(writer->fd, &output)) {

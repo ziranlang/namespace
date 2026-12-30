@@ -113,7 +113,7 @@ static int trash_record(int fd, const char *path) {
   if (!n) {
     return EINVAL;
   }
-  if (write_all(fd, data, used + n) || fsync(fd)) {
+  if (write_all(fd, data, used + n) || sync_file(fd)) {
     return errno;
   }
   return 0;

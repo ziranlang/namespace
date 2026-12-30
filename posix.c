@@ -6,6 +6,7 @@
 #ifdef __EMSCRIPTEN__
 #include "platform/web/service.h"
 extern const char zx_app_root[];
+extern int zx_namespace_web_memory_file(int fd);
 extern char *zx_namespace_web_root(const char *app_root);
 #else
 #include "services.h"
@@ -378,6 +379,17 @@ static ZxValue list_entries(ZxRuntime *r, int fd) {
   return error ? system_error(r, error) : outcome(r, "entries", list);
 }
 
+static int sync_file(int fd) {
+#ifdef __EMSCRIPTEN__
+  // MEMFS writes are synchronous. Emscripten fd_sync would suspend inside
+  // the synchronous namespace callback even when there is nothing to flush.
+  if (zx_namespace_web_memory_file(fd)) {
+    return 0;
+  }
+#endif
+  return fsync(fd);
+}
+
 static int write_all(int fd, const char *text, size_t length) {
   while (length) {
     ssize_t count = write(fd, text, length);
@@ -450,7 +462,7 @@ static int replace_text(ZxNamespace *space, int parent_fd, const char *name,
     return -1;
   }
   int error = 0;
-  if (write_all(fd, text, length) || fchmod(fd, mode) || fsync(fd)) {
+  if (write_all(fd, text, length) || fchmod(fd, mode) || sync_file(fd)) {
     error = errno;
   }
   if (close(fd) && !error) {

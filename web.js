@@ -1,4 +1,8 @@
 addToLibrary({
+  zx_namespace_web_memory_file__deps: ["$FS", "$MEMFS"],
+  zx_namespace_web_memory_file(fd) {
+    return FS.getStream(fd)?.node?.mount?.type === MEMFS ? 1 : 0;
+  },
   zx_namespace_web_root__deps: ["$FS", "$UTF8ToString", "$stringToNewUTF8"],
   zx_namespace_web_root(appRoot) {
     const path = globalThis.ziranNamespaceRoot;
